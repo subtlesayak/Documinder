@@ -1,5 +1,11 @@
 # Documinder UI and UX audit
 
+## 0.1.5 Settings refresh
+
+Settings opens with a privacy card that surfaces app-lock and screenshot-protection states. Grouped rows show the current date order, appearance, notification status, and custom-template count. The footer identifies the installed edition and version. Each row opens its existing detail page.
+
+The default light and dark color pairs measured 10.40:1 and 7.82:1 for the privacy heading and 7.93:1 and 10.09:1 for row subtitles. The Android phone captures were taken at about 411 dp.
+
 ## 0.1.4 audit follow-up
 
 The countdown cards and reminder timelines adapt the supplied screenshots to the Android components and theme. Countdown bars fill over the final 365 days. The card also gives the remaining days in text. The timeline uses evenly spaced markers for the configured reminders and labels expiry day separately. On narrow screens and larger type settings, the timeline scrolls horizontally.

@@ -96,11 +96,6 @@ private enum class Destination(val label: String, val compactLabel: String) {
     OVERVIEW("Overview", "Home"), DOCUMENTS("Documents", "Docs"), CALENDAR("Calendar", "Dates"),
     PROFILES("Profiles", "Lists"), SETTINGS("Settings", "Setup")
 }
-private enum class SettingsPage(val label: String) {
-    DATE_ORDER("Date order"), APPEARANCE("Appearance"), REMINDERS("Reminder health"),
-    PRIVACY("Privacy and backup"), TEMPLATES("Templates")
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Documinder(
@@ -306,6 +301,7 @@ internal fun Documinder(
                         if (renewing) RenewDialog(detail, today, { renewing = false }, ::save)
                     }
                     destination == Destination.SETTINGS -> when (settingsPage) {
+                        null -> SettingsHome(frame, privacy, dateOrder, useDeviceColors, templates.size) { settingsPage = it }
                         SettingsPage.REMINDERS -> ReminderSettings(documents, frame, requestNotifications)
                         else -> Column(frame.verticalScroll(key(settingsPage) { rememberScrollState() }).padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -334,11 +330,7 @@ internal fun Documinder(
                                         }
                                     }
                                 }
-                                else -> SettingsPage.entries.forEach { page ->
-                                    OutlinedButton(onClick = { settingsPage = page }, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (page == SettingsPage.DATE_ORDER) "${page.label} · ${dateOrder.label}" else page.label)
-                                    }
-                                }
+                                else -> Unit
                             }
                         }
                     }

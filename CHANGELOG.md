@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 - 2026-12-01
+
+### Changed
+
+- Reworked Settings into a privacy card and grouped preferences. The landing page shows the current app lock, screenshot protection, date format, appearance, and notification settings.
+- Show the installed edition and version at the bottom of Settings.
+
 ## 0.1.4 - 2026-12-01
 
 ### Added
