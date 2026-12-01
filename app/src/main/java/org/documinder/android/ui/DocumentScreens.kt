@@ -285,7 +285,7 @@ internal fun DocumentDetail(
         Button(onClick = edit) { Text("Edit document") }
 
         val reminderCount = (if (expiry != null) document.reminderOffsets.size else 0) + document.customReminders.size
-        DetailSection("Reminders", if (reminderCount == 0) "No reminders scheduled" else "$reminderCount scheduled") {
+        DetailSection("Reminders", if (reminderCount == 0) "No reminders configured" else "$reminderCount configured") {
             if (reminderCount == 0) Text("Add reminders when you edit this document.")
             if (expiry != null && document.reminderOffsets.isNotEmpty()) {
                 ReminderTimeline(document.reminderOffsets)

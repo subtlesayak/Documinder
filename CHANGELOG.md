@@ -10,7 +10,7 @@
 ### Fixed
 
 - Keep the selected backup file available when Android’s file picker returns while app lock is active.
-- Give the date picker a visible outline and expose operation updates as a single accessibility announcement.
+- Give the date picker a visible outline and expose operation updates as a single accessibility announcement. Label the reminder total as configured because it includes past reminders.
 
 ## 0.1.3 - 2026-12-01
 
