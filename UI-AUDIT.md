@@ -17,9 +17,18 @@ The review covered navigation, accessibility, layout, interface copy, typography
 ### Verification
 
 - Both editions built with Android SDK 37.2 and target API 37. Each passed 34 local unit tests and Android lint.
-- The Standard edition passed the 13 synthetic PDF cases individually and as one combined file on Android 17. The fixtures cover selectable text, raster and mixed PDFs, rotation, ambiguous dates, issue-only documents, and an 18-date review.
+- Standard and FOSS passed all 13 synthetic PDF cases individually and as one combined file on the USB-connected Android 17 phone. Both editions produced the same date counts for every file. The fixtures cover selectable text, raster and mixed PDFs, rotation, ambiguous dates, issue-only documents, and an 18-date review.
+- Both editions passed the seven Android device tests for OCR, device encryption, encrypted backup, renewal history, Room migration, and notification delivery and snoozing.
+- The on-device walkthrough confirmed the single Add document entry, cancellation back from the file picker, profile validation, and the reminder presets, custom day offsets, date and time pickers, and renewal interval controls in both editions.
+- In both editions, scan review exposed both interpretations of an ambiguous date and opened the original crop. The two-column sample showed the expiry under its own label and kept the nearby printed date unlabeled.
+- Both editions displayed all 18 issue dates. Selecting the last date carried it into the editor, and the saved encrypted PDF reopened with working page and zoom controls.
+- Scan review opened in roughly 2.3 seconds for the one-page ambiguous PDF, 5.2 seconds for the table sample, and 13.3 seconds for two dense pages in each edition. Each timing is one observed run from file selection to the first review screen.
+- Both editions passed the calendar export-consent check, custom template validation, and the CameraX capture-control check.
+- The app-lock regression used simulated authentication in each isolated test app. A pending PDF import resumed after unlock. A second lock preserved the selected expiry and the attachment choice.
+- Both editions completed the imported-image crop and OCR flow using the on-screen crop controls.
+- Standard opened the backup dialog through the system picker. The FOSS dialog passed the same validation and password visibility checks with a simulated file selection because the picker did not show the synthetic backup file.
 
-The full audit also includes source review of settings, widgets, accessibility states, and compact layouts. See the tester release notes for the latest device checks and gaps.
+Direct TalkBack speech, launcher-hosted widgets, and physical camera capture against a known target remain outside these device checks.
 
 ## Earlier audit
 
