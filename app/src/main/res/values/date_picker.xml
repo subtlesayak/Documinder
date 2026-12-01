@@ -1,0 +1,12 @@
+<resources>
+    <style name="CompactDatePickerLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:datePickerStyle">@style/CompactDatePickerSpinner</item>
+    </style>
+    <style name="CompactDatePickerDark" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:datePickerStyle">@style/CompactDatePickerSpinner</item>
+    </style>
+    <style name="CompactDatePickerSpinner" parent="android:style/Widget.Material.DatePicker">
+        <item name="android:datePickerMode">spinner</item>
+        <item name="android:calendarViewShown">false</item>
+    </style>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Documinder</string>
+    <string name="upcoming_widget_name">Upcoming expirations</string>
+    <string name="upcoming_widget_description">A private count of documents expiring in the next 30 days.</string>
+    <string name="countdown_widget_name">Expiry countdown</string>
+    <string name="countdown_widget_description">A countdown to your next document expiry.</string>
+</resources>

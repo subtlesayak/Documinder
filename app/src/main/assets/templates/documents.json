@@ -1,0 +1,460 @@
+{
+  "dateLabels": {
+    "BIRTH": [
+      "date of birth",
+      "dob",
+      "birth date"
+    ],
+    "DOCUMENT_ISSUE": [
+      "document issue date",
+      "date of issue of document",
+      "date of document issue",
+      "document issued on"
+    ],
+    "ISSUE": [
+      "date of issue",
+      "issued on",
+      "issue date",
+      "issued date"
+    ],
+    "APPLICATION_ISSUE": [
+      "application issue date",
+      "application issued date",
+      "application date of issue",
+      "application issued on",
+      "issue date of application",
+      "date of issue of application",
+      "date of application issue"
+    ],
+    "APPLICATION_SUBMITTED": [
+      "application submission date",
+      "submission date of application",
+      "date of application",
+      "application submitted on",
+      "application date"
+    ],
+    "APPLICATION_EXPIRY": [
+      "application expiry date",
+      "application expiration date",
+      "application expires on",
+      "application valid until",
+      "expiry date of application"
+    ],
+    "EXPIRY": [
+      "date of expiration",
+      "date of expiry",
+      "date of validity",
+      "expiration date",
+      "expiry date",
+      "valid until",
+      "valid upto",
+      "valid up to",
+      "valid till",
+      "valid through",
+      "policy end date",
+      "coverage end date",
+      "expires on",
+      "expiry",
+      "expiration"
+    ],
+    "EFFECTIVE": [
+      "effective date",
+      "valid from",
+      "coverage start",
+      "policy start",
+      "commencement date"
+    ],
+    "RENEWAL": [
+      "renewal date",
+      "renew by",
+      "next renewal"
+    ],
+    "GRACE": [
+      "grace period ends",
+      "grace period"
+    ],
+    "NOTICE": [
+      "notice period ends",
+      "notice period",
+      "notice by"
+    ],
+    "ACTION": [
+      "recommended action date",
+      "action by"
+    ]
+  },
+  "noExpiry": [
+    "no expiry",
+    "no expiration",
+    "does not expire",
+    "valid for life",
+    "lifetime validity"
+  ],
+  "templates": [
+    {
+      "id": "passport",
+      "category": "Passport",
+      "jurisdiction": "IN",
+      "version": 1,
+      "keywords": [
+        "passport",
+        "date of issue",
+        "nationality"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        365,
+        180,
+        90,
+        30
+      ],
+      "renewalPortal": "https://www.passportindia.gov.in/",
+      "sources": [
+        "https://www.passportindia.gov.in/"
+      ]
+    },
+    {
+      "id": "visa",
+      "category": "Visa",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "visa",
+        "visa number",
+        "entries",
+        "duration of stay"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "licence",
+      "category": "Driving licence",
+      "jurisdiction": "IN",
+      "version": 1,
+      "keywords": [
+        "driving licence",
+        "driver license",
+        "driving license",
+        "dl number"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        180,
+        90,
+        30,
+        7
+      ],
+      "renewalPortal": "https://sarathi.parivahan.gov.in/",
+      "sources": [
+        "https://sarathi.parivahan.gov.in/"
+      ]
+    },
+    {
+      "id": "registration",
+      "category": "Vehicle registration",
+      "jurisdiction": "IN",
+      "version": 1,
+      "keywords": [
+        "registration certificate",
+        "chassis number",
+        "registration number"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "renewalPortal": "https://vahan.parivahan.gov.in/",
+      "sources": [
+        "https://vahan.parivahan.gov.in/"
+      ]
+    },
+    {
+      "id": "puc",
+      "category": "PUC certificate",
+      "jurisdiction": "IN",
+      "version": 1,
+      "keywords": [
+        "pollution under control",
+        "puc certificate",
+        "pollution certificate",
+        "emission test"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        30,
+        15,
+        7,
+        1
+      ],
+      "renewalPortal": "https://puc.parivahan.gov.in/",
+      "sources": [
+        "https://puc.parivahan.gov.in/"
+      ]
+    },
+    {
+      "id": "insurance",
+      "category": "Insurance",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "insurance",
+        "insurance policy",
+        "policy number",
+        "coverage"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        60,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "identity",
+      "category": "Identity document",
+      "jurisdiction": "IN",
+      "version": 1,
+      "keywords": [
+        "identity card",
+        "aadhaar",
+        "permanent account number",
+        "voter id"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "warranty",
+      "category": "Warranty",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "warranty",
+        "warranty certificate",
+        "limited warranty"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "contract",
+      "category": "Contract",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "contract",
+        "contract term",
+        "agreement term"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "rental",
+      "category": "Rental agreement",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "rental agreement",
+        "lease agreement",
+        "lessee",
+        "lessor"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "certificate",
+      "category": "Certificate",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "certificate",
+        "certified",
+        "certification"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "subscription",
+      "category": "Subscription",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [
+        "subscription",
+        "billing cycle",
+        "membership"
+      ],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    },
+    {
+      "id": "custom",
+      "category": "Other",
+      "jurisdiction": "",
+      "version": 1,
+      "keywords": [],
+      "formats": [
+        "ISO",
+        "DMY",
+        "MDY",
+        "WORD_MONTH"
+      ],
+      "validation": [
+        "order_validity_dates"
+      ],
+      "reminders": [
+        90,
+        30,
+        7,
+        1
+      ],
+      "sources": []
+    }
+  ]
+}

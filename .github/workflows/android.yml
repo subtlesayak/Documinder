@@ -1,0 +1,49 @@
+name: Android
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - edition: standard
+            variant: StandardDebug
+          - edition: foss
+            variant: FossDebug
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: bash ./gradlew :app:assemble${{ matrix.variant }} :app:assemble${{ matrix.variant }}AndroidTest :app:test${{ matrix.variant }}UnitTest :app:lint${{ matrix.variant }}
+      - name: Verify APK permissions and alignment
+        run: |
+          set -eo pipefail
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="app/build/outputs/apk/${{ matrix.edition }}/debug/app-${{ matrix.edition }}-debug.apk"
+          permissions=$("$build_tools/aapt" dump permissions "$apk")
+          if grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)' <<< "$permissions"; then
+            echo "Network permission found in APK"
+            exit 1
+          fi
+          "$build_tools/zipalign" -c -P 16 4 "$apk"
+          if [ "${{ matrix.edition }}" = foss ]; then
+            unzip -Z1 "$apk" > foss-contents.txt
+            grep -Fx 'assets/tessdata/eng.traineddata' foss-contents.txt
+            grep -Fx 'assets/licenses/Tesseract4Android-LICENSE.txt' foss-contents.txt
+            if grep -iq 'mlkit' foss-contents.txt; then
+              echo "ML Kit asset found in FOSS APK"
+              exit 1
+            fi
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documinder-${{ matrix.edition }}-debug
+          path: app/build/outputs/apk/${{ matrix.edition }}/debug/*.apk
