@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 - 2026-12-01
+
+### Added
+
+- Show countdown bars on dated document cards and reminder timelines in the editor, document details, and template picker.
+- Search existing categories or add a new one from the category picker. Add or remove tags, recognition keywords, expiry labels, and template field names with chips.
+
+### Fixed
+
+- Keep the selected backup file available when Android’s file picker returns while app lock is active.
+- Give the date picker a visible outline and expose operation updates as a single accessibility announcement.
+
 ## 0.1.3 - 2026-12-01
 
 ### Added

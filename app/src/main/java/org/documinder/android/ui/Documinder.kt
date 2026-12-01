@@ -109,6 +109,8 @@ internal fun Documinder(
     useDeviceColors: Boolean,
     editorSession: DocumentEditorSession,
     scanSession: ScanSession,
+    backupSession: BackupSession,
+    launchBackupPicker: (Boolean) -> Unit,
     launchScanFilePicker: () -> Unit,
     launchScanCameraPermission: () -> Unit,
     authenticate: (() -> Unit, () -> Unit) -> Unit,
@@ -147,6 +149,13 @@ internal fun Documinder(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(lifecycle) { today = LocalDate.now() }
+    LaunchedEffect(backupSession.target) {
+        if (backupSession.target != null) {
+            if (destination != Destination.SETTINGS) lastPrimary = destination
+            destination = Destination.SETTINGS
+            settingsPage = SettingsPage.PRIVACY
+        }
+    }
     LaunchedEffect(requestedRenewal, documents, editor, activeScan) {
         if (requestedRenewal != null && documents != null && editor == null && activeScan == null) {
             val record = documents.firstOrNull { it.id == requestedRenewal && !it.archived }
@@ -301,7 +310,7 @@ internal fun Documinder(
                         else -> Column(frame.verticalScroll(key(settingsPage) { rememberScrollState() }).padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (settingsPage) {
-                                SettingsPage.PRIVACY -> PrivacyPanel(app, privacy, authenticate)
+                                SettingsPage.PRIVACY -> PrivacyPanel(app, privacy, backupSession, launchBackupPicker, authenticate)
                                 SettingsPage.TEMPLATES -> TemplatesPanel(app, templates)
                                 SettingsPage.APPEARANCE -> AppearanceSettings(useDeviceColors) { enabled ->
                                     scope.launch {
@@ -539,16 +548,22 @@ private fun DocumentList(
 internal fun DocumentCard(document: Document, today: LocalDate, open: () -> Unit) {
     Card(onClick = open, modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            DocumentGlyph()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(document.title, style = MaterialTheme.typography.titleMedium)
-                Text(document.expiry?.takeUnless { document.needsVerification }?.let { date ->
-                    val verb = if (date < today) "Expired" else "Expires"
-                    "$verb ${date.format(dateDisplay)}"
-                } ?: document.category, style = MaterialTheme.typography.bodyMedium)
-                DocumentStatusBadge(document, today, countdown = true)
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                DocumentGlyph()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(document.title, style = MaterialTheme.typography.titleMedium)
+                    Text(document.expiry?.takeUnless { document.needsVerification }?.let { date ->
+                        val verb = if (date < today) "Expired" else "Expires"
+                        "$verb ${date.format(dateDisplay)}"
+                    } ?: document.category, style = MaterialTheme.typography.bodyMedium)
+                    DocumentStatusBadge(document, today, countdown = true)
+                }
+            }
+            if (!document.archived && !document.needsVerification) {
+                document.expiry?.let { expiry ->
+                    ExpiryCountdownBar(ChronoUnit.DAYS.between(today, expiry), document.validity(today))
+                }
             }
         }
     }

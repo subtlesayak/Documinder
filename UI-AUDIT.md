@@ -1,5 +1,19 @@
 # Documinder UI and UX audit
 
+## 0.1.4 audit follow-up
+
+The countdown cards and reminder timelines adapt the supplied screenshots to the Android components and theme. Countdown bars fill over the final 365 days. The card also gives the remaining days in text. The timeline uses evenly spaced markers for the configured reminders and labels expiry day separately. On narrow screens and larger type settings, the timeline scrolls horizontally.
+
+| Audit finding | Change |
+| --- | --- |
+| Category selection relied on typing or a long list of template chips. | The picker searches presets, custom templates, and categories used by existing documents. A new category can be entered in the same search. |
+| Tags and template lists relied on comma-separated fields. | Comma-separated input can be added as removable chips. Each field reports its current entry limit or length limit. |
+| The typed date field drew more attention than the picker. | An outlined **Pick a date** button opens the existing Indian-format date flow. |
+| App lock could remove the backup screen while the system picker was open. | The activity retains the selected file until the app is unlocked and the backup dialog can open. |
+| Operation updates placed the announcement setting on a parent of the message. | The live region merges the message into the same accessibility node. |
+
+See the tester release notes for device verification of this follow-up.
+
 ## 0.1.3 audit
 
 The review covered navigation, accessibility, layout, interface copy, typography, theme colors, and interaction states in both editions. The screen review included Overview, Documents, Add document, camera and scan review, the editor and renewal, attachments, Calendar, Profiles, all Settings pages, reminders, and the widget surfaces.

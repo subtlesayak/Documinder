@@ -12,7 +12,7 @@ import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun OperationStatus(message: String?, error: Boolean = false) {
-    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         message?.let { Text(it, color = if (error) MaterialTheme.colorScheme.error else LocalContentColor.current) }
     }
 }

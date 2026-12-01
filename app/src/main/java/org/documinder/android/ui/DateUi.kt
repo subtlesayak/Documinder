@@ -19,6 +19,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -115,7 +116,7 @@ internal fun ExpiryDateInput(
             supportingText = { Text(error ?: date?.format(display) ?: "Type ${order.example} or YYYY-MM-DD.") },
             singleLine = true,
             isError = error != null)
-        TextButton(onClick = { picker = true }) { Text("Pick a date") }
+        OutlinedButton(onClick = { picker = true }) { Text("Pick a date") }
     }
     if (picker) ChooseDateDialog(date, { onInput(order.formatInput(it)) }, { picker = false })
 }

@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.documinder.android.reminders.ReminderScheduler
 import org.documinder.android.security.PrivacyOptions
+import org.documinder.android.ui.BackupSession
 import org.documinder.android.ui.Documinder
 import org.documinder.android.ui.DocuminderTheme
 import org.documinder.android.ui.DocumentEditorSession
@@ -50,6 +51,13 @@ class MainActivity : FragmentActivity() {
     private lateinit var prompt: BiometricPrompt
     private var requestedRenewal by mutableStateOf<String?>(null)
     private val scanSession by lazy { ViewModelProvider(this)[ScanSession::class.java] }
+    private val backupSession by lazy { ViewModelProvider(this)[BackupSession::class.java] }
+    private val backupImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        backupSession.filePicked(uri, restoring = true)
+    }
+    private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        backupSession.filePicked(uri, restoring = false)
+    }
     private val scanFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         scanSession.filePicked(uri)
     }
@@ -91,7 +99,11 @@ class MainActivity : FragmentActivity() {
             SideEffect { updateScreenshotProtection(privacy?.protectScreen != false || locked) }
             if (privacy != null && !locked) {
                 Documinder(
-                    app, privacy, useDeviceColors, editor, scanSession,
+                    app, privacy, useDeviceColors, editor, scanSession, backupSession,
+                    launchBackupPicker = { restoring ->
+                        if (restoring) backupImport.launch(arrayOf("*/*"))
+                        else backupExport.launch("documinder-backup.dmnd")
+                    },
                     launchScanFilePicker = { scanFilePicker.launch(arrayOf("image/*", "application/pdf")) },
                     launchScanCameraPermission = { scanCameraPermission.launch(Manifest.permission.CAMERA) },
                     authenticate = ::authenticate, requestNotifications = ::requestNotifications,

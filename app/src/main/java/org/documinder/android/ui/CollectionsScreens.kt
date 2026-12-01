@@ -213,30 +213,22 @@ internal fun TemplatesPanel(app: DocuminderApp, templates: List<UserTemplate>) {
 @Composable
 private fun TemplateEditor(initial: UserTemplate, close: () -> Unit, save: (UserTemplate) -> Unit) = key(initial.id) {
     var name by remember { mutableStateOf(initial.name) }
-    var keywords by remember { mutableStateOf(initial.keywords.joinToString()) }
-    var labels by remember { mutableStateOf(initial.expiryLabels.joinToString()) }
-    var fields by remember { mutableStateOf(initial.fields.joinToString()) }
+    val keywords = remember(initial.id) { ListInputState(initial.keywords) }
+    val labels = remember(initial.id) { ListInputState(initial.expiryLabels) }
+    val fields = remember(initial.id) { ListInputState(initial.fields) }
     var offsets by remember { mutableStateOf(initial.reminders.sortedDescending().joinToString()) }
     var instructions by remember { mutableStateOf(initial.instructions) }
     var attempted by remember { mutableStateOf(false) }
     val tokens = { raw: String -> raw.split(',').map(String::trim).filter(String::isNotEmpty).distinct() }
     val reminders = tokens(offsets).map(String::toIntOrNull)
-    fun listError(value: String, limit: Int): String? {
-        val entries = tokens(value)
-        return when {
-            entries.size > limit -> "Use up to $limit entries."
-            entries.any { it.length > 100 } -> "Use 100 characters or fewer per entry."
-            else -> null
-        }
-    }
     val nameError = when {
         name.isBlank() -> "Enter a category name."
         name.trim().length > 160 -> "Use 160 characters or fewer."
         else -> null
     }
-    val keywordError = listError(keywords, 25)
-    val labelError = listError(labels, 25)
-    val fieldError = listError(fields, 20)
+    val keywordError = keywords.error(25, 100)
+    val labelError = labels.error(25, 100)
+    val fieldError = fields.error(20, 100)
     val reminderError = "Use up to 50 whole numbers from −365 to 3650.".takeIf {
         reminders.size > 50 || reminders.any { it == null || it !in -365..3650 }
     }
@@ -248,12 +240,9 @@ private fun TemplateEditor(initial: UserTemplate, close: () -> Unit, save: (User
         text = {
             Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EditorTextField("Category name", name, { name = it }, Modifier, nameError.takeIf { attempted })
-                EditorTextField("Recognition keywords", keywords, { keywords = it }, Modifier,
-                    keywordError.takeIf { attempted }, "Separate keywords with commas.", singleLine = false)
-                EditorTextField("Additional expiry labels", labels, { labels = it }, Modifier,
-                    labelError.takeIf { attempted }, "Example: valid through, coverage ends", singleLine = false)
-                EditorTextField("Custom field names", fields, { fields = it }, Modifier,
-                    fieldError.takeIf { attempted }, "Separate names with commas.", singleLine = false)
+                ListInput("Recognition keywords", keywords, Modifier, keywordError.takeIf { attempted })
+                ListInput("Additional expiry labels", labels, Modifier, labelError.takeIf { attempted })
+                ListInput("Custom field names", fields, Modifier, fieldError.takeIf { attempted })
                 ReminderOffsetsInput(offsets, { offsets = it }, Modifier, reminderError.takeIf { attempted }, limit = 50)
                 EditorTextField("Renewal instructions", instructions, { instructions = it }, Modifier,
                     instructionsError.takeIf { attempted }, singleLine = false)
@@ -261,8 +250,8 @@ private fun TemplateEditor(initial: UserTemplate, close: () -> Unit, save: (User
         },
         confirmButton = { TextButton(onClick = {
             attempted = true
-            if (valid) save(initial.copy(name = name.trim(), keywords = tokens(keywords), expiryLabels = tokens(labels),
-                fields = tokens(fields), reminders = reminders.filterNotNull().toSet(), instructions = instructions.trim(),
+            if (valid) save(initial.copy(name = name.trim(), keywords = keywords.values, expiryLabels = labels.values,
+                fields = fields.values, reminders = reminders.filterNotNull().toSet(), instructions = instructions.trim(),
                 version = if (initial.name.isBlank()) 1 else initial.version + 1))
         }) { Text("Save template") } },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } }

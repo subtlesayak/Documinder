@@ -54,7 +54,6 @@ internal class DocumentEditorSession : ViewModel() {
 
 internal class DocumentDraft(val original: Document, attachment: PendingAttachment?) {
     private val initialOffsets = original.reminderOffsets.sortedDescending().joinToString(", ")
-    private val initialTags = original.tags.joinToString()
     private val initialRecurrence = original.recurrenceMonths?.toString().orEmpty()
     private val initialCustomDates = original.customReminders.sorted().joinToString("\n") { it.toString().replace('T', ' ') }
     private val hadAttachment = attachment != null
@@ -70,7 +69,7 @@ internal class DocumentDraft(val original: Document, attachment: PendingAttachme
     var time by mutableStateOf(original.reminderTime.toString())
     var profile by mutableStateOf(original.profileId)
     var verification by mutableStateOf(original.needsVerification)
-    var tags by mutableStateOf(initialTags)
+    val tags = ListInputState(original.tags)
     var renewal by mutableStateOf(original.renewalInstructions)
     var recurrence by mutableStateOf(initialRecurrence)
     var customDates by mutableStateOf(initialCustomDates)
@@ -83,7 +82,7 @@ internal class DocumentDraft(val original: Document, attachment: PendingAttachme
         get() = title != original.title || category != original.category || notes != original.notes ||
             expires != (original.expiry != null) || dateInput?.let { (order, text) -> text != initialDate(order) } == true ||
             remind != original.reminderOffsets.isNotEmpty() || offsets != initialOffsets || time != original.reminderTime.toString() ||
-            profile != original.profileId || verification != original.needsVerification || tags != initialTags ||
+            profile != original.profileId || verification != original.needsVerification || tags.values.toSet() != original.tags ||
             renewal != original.renewalInstructions || recurrence != initialRecurrence || customDates != initialCustomDates ||
             fields != original.fields || (attachment != null) != hadAttachment
 

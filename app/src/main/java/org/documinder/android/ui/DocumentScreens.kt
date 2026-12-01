@@ -45,6 +45,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.UUID
 import org.documinder.android.data.Document
 import org.documinder.android.data.Profile
@@ -80,7 +81,7 @@ internal fun DocumentEditor(
     var time by draft::time
     var profile by draft::profile
     var verification by draft::verification
-    var tags by draft::tags
+    val tags = draft.tags
     var renewal by draft::renewal
     var recurrence by draft::recurrence
     var customDates by draft::customDates
@@ -101,7 +102,7 @@ internal fun DocumentEditor(
     val reminderTime = runCatching { LocalTime.parse(time.trim()) }
         .getOrNull()?.takeIf { it.second == 0 && it.nano == 0 }
     val parsedDates = customDates.lines().filter(String::isNotBlank).map(::reminderDateTime)
-    val parsedTags = tags.split(',').map(String::trim).filter(String::isNotEmpty).toSet()
+    val parsedTags = tags.values.toSet()
     val months = recurrence.trim().toIntOrNull()
     val errors = buildMap {
         if (title.isBlank()) put("title", "Enter a document name.")
@@ -113,7 +114,7 @@ internal fun DocumentEditor(
             "Choose a reminder day or turn off local reminders."
         else "Enter up to 100 numbers from −365 to 3650, separated by commas.")
         if (expires && remind && reminderTime == null) put("time", "Enter a time in 24-hour format, such as 09:00.")
-        if (parsedTags.size > 30 || parsedTags.any { it.length > 80 }) put("tags", "Use up to 30 tags of 80 characters each.")
+        tags.error(30, 80)?.let { put("tags", it) }
         if (parsedDates.size > 50 || parsedDates.any { it == null }) put("dates", "Enter up to 50 dates and times, one per line. Use YYYY-MM-DD HH:MM.")
         if (recurrence.isNotBlank() && (months == null || months !in 1..120)) put("recurrence", "Enter a whole number from 1 to 120.")
         if (renewal.length > 10_000) put("renewal", "Use 10,000 characters or fewer.")
@@ -133,20 +134,19 @@ internal fun DocumentEditor(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         EditorTextField("Document name", title, { title = it }, focus("title"), error("title"))
-        EditorTextField("Category", category, { category = it }, focus("category"), error("category"))
-        if (templates.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                templates.forEach { template ->
-                    FilterChip(category == template.name, {
-                        category = template.name
-                        if (offsets.isBlank()) offsets = template.reminders.sortedDescending().joinToString()
-                        if (renewal.isBlank()) renewal = template.instructions
-                        fields = fields + template.fields.filterNot { it in fields }
-                            .take((40 - fields.size).coerceAtLeast(0)).associateWith { "" }
-                    }, { Text(template.name) })
-                }
-            }
+        val categories = remember(existing, templates) {
+            (Document.presets.keys + templates.map { it.name } + existing.map { it.category })
+                .distinctBy { it.lowercase(Locale.ROOT) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
         }
+        CategoryInput(category, { category = it }, categories, choose = { chosen ->
+            category = chosen
+            templates.firstOrNull { it.name.equals(chosen, ignoreCase = true) }?.let { template ->
+                if (offsets.isBlank()) offsets = template.reminders.sortedDescending().joinToString()
+                if (renewal.isBlank()) renewal = template.instructions
+                fields = fields + template.fields.filterNot { it in fields }
+                    .take((40 - fields.size).coerceAtLeast(0)).associateWith { "" }
+            }
+        }, modifier = focus("category"), error = error("category"))
         if (duplicate) Text("A document with this name, category and expiry already exists.", color = MaterialTheme.colorScheme.tertiary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(expires, { expires = true; verification = false }, { Text("Expires on a date") })
@@ -176,7 +176,7 @@ internal fun DocumentEditor(
                 }
             }
         }
-        EditorTextField("Tags", tags, { tags = it }, focus("tags"), error("tags"), "Separate tags with commas.", singleLine = false)
+        ListInput("Tags", tags, focus("tags"), error("tags"))
         SpecificRemindersInput(customDates, { customDates = it }, focus("dates"), error("dates"))
         RecurrenceInput(recurrence, { recurrence = it }, focus("recurrence"), error("recurrence"))
         EditorTextField("Renewal instructions", renewal, { renewal = it }, focus("renewal"), error("renewal"), singleLine = false)
@@ -288,6 +288,7 @@ internal fun DocumentDetail(
         DetailSection("Reminders", if (reminderCount == 0) "No reminders scheduled" else "$reminderCount scheduled") {
             if (reminderCount == 0) Text("Add reminders when you edit this document.")
             if (expiry != null && document.reminderOffsets.isNotEmpty()) {
+                ReminderTimeline(document.reminderOffsets)
                 val displayTime = document.reminderTime.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
                 document.reminderOffsets.sortedDescending().forEach { offset ->
                     val date = expiry.minusDays(offset.toLong()).format(dateDisplay)

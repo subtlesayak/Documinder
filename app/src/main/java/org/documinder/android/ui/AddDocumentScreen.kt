@@ -65,15 +65,20 @@ internal fun TemplatePicker(
         }
         if (templates.isEmpty()) item { Text("No matching templates.") }
         items(templates, key = { it.id }) { draft ->
-            val offsets = draft.reminderOffsets.sortedDescending().joinToString(", ")
-            val summary = if (offsets.isEmpty()) "Set reminders when you add a date." else "Reminder days before expiry · $offsets"
-            AddOption(draft.category, summary) { select(draft) }
+            AddOption(draft.category, action = { select(draft) }) {
+                if (draft.reminderOffsets.isEmpty()) Text("Set reminders when you add a date.")
+                else ReminderTimeline(draft.reminderOffsets, showHeading = false)
+            }
         }
     }
 }
 
 @Composable
-private fun AddOption(label: String, details: String, primary: Boolean = false, action: () -> Unit) {
+private fun AddOption(label: String, details: String, primary: Boolean = false, action: () -> Unit) =
+    AddOption(label, primary, action) { Text(details, style = MaterialTheme.typography.bodyMedium) }
+
+@Composable
+private fun AddOption(label: String, primary: Boolean = false, action: () -> Unit, details: @Composable () -> Unit) {
     Card(
         onClick = action,
         modifier = Modifier.fillMaxWidth(),
@@ -82,7 +87,7 @@ private fun AddOption(label: String, details: String, primary: Boolean = false, 
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
-            Text(details, style = MaterialTheme.typography.bodyMedium)
+            details()
         }
     }
 }

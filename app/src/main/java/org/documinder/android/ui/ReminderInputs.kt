@@ -56,6 +56,7 @@ internal fun ReminderOffsetsInput(
         onChange(remaining.joinToString(", "))
     }
     Text("Reminder days", style = MaterialTheme.typography.titleSmall)
+    ReminderTimeline(selected, showHeading = false)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (reminderPresets + (selected - reminderPresets.toSet()).sortedDescending()).forEach { days ->
             FilterChip(

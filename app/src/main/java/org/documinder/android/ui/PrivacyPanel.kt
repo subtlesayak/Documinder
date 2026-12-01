@@ -1,8 +1,5 @@
 package org.documinder.android.ui
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -38,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.documinder.android.DocuminderApp
-import org.documinder.android.reminders.ReminderScheduler
 import org.documinder.android.security.PrivacyOptions
 import org.documinder.android.security.PrivacySettings
 
@@ -46,19 +42,12 @@ import org.documinder.android.security.PrivacySettings
 internal fun PrivacyPanel(
     app: DocuminderApp,
     options: PrivacyOptions,
+    backup: BackupSession,
+    launchBackupPicker: (Boolean) -> Unit,
     authenticate: (() -> Unit, () -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
-    var target by remember { mutableStateOf<BackupTarget?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val selectExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri -> if (uri != null) target = BackupTarget(uri, restoring = false) }
-    val selectImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) target = BackupTarget(uri, restoring = true)
-    }
-
     fun change(value: PrivacyOptions) {
         scope.launch {
             try { app.privacy.set(value) }
@@ -95,45 +84,19 @@ internal fun PrivacyPanel(
     Text("Encrypted backup", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
     Text("Keep the backup password somewhere safe. You’ll need it to restore on any device.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = !busy, onClick = {
-            status = null
-            selectExport.launch("documinder-backup.dmnd")
-        }) { Text("Export backup") }
-        OutlinedButton(enabled = !busy, onClick = {
-            status = null
-            selectImport.launch(arrayOf("*/*"))
-        }) { Text("Restore backup") }
-    }
-    OperationStatus(if (busy) "Working with your backup…" else status, error = status?.startsWith("Couldn’t") == true)
-    target?.let { selected ->
-        BackupDialog(selected.restoring, { target = null }) { password ->
-            target = null
-            busy = true
-            scope.launch {
-                try {
-                    status = if (selected.restoring) {
-                        val count = app.backup.restore(selected.uri, password)
-                        ReminderScheduler.reconcile(app)
-                        "Restored $count new documents. Existing records were kept."
-                    } else {
-                        app.backup.export(selected.uri, password)
-                        "Encrypted backup saved."
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    status = if (selected.restoring) "Couldn’t restore the backup. Check the password and file."
-                        else "Couldn’t save the backup. Check storage and the 24 MiB backup limit."
-                } finally {
-                    password.fill('\u0000')
-                    busy = false
-                }
-            }
+        OutlinedButton(enabled = backup.canChoose, onClick = { backup.chooseFile(false, launchBackupPicker) }) {
+            Text("Export backup")
+        }
+        OutlinedButton(enabled = backup.canChoose, onClick = { backup.chooseFile(true, launchBackupPicker) }) {
+            Text("Restore backup")
         }
     }
+    OperationStatus(status, error = true)
+    OperationStatus(if (backup.busy) "Working with your backup…" else backup.status, error = backup.status?.startsWith("Couldn’t") == true)
+    backup.target?.let { selected ->
+        BackupDialog(selected.restoring, backup::closeDialog) { password -> backup.submit(app, password) }
+    }
 }
-
-private data class BackupTarget(val uri: Uri, val restoring: Boolean)
 
 @Composable
 private fun BackupDialog(restoring: Boolean, close: () -> Unit, submit: (CharArray) -> Unit) {
