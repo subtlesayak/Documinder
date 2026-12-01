@@ -19,6 +19,8 @@ internal class FieldExtractor(
         val printedDates = lines.map { DateReader.findPrintedDates(it.text, template.formats) }
         val splitLabels = matchSplitLabels(lines, labels, printedDates)
         val mostRecentStart = mutableMapOf<Pair<Int, Boolean>, List<LocalDate>>()
+        val earliestStart = mutableMapOf<Pair<Int, Boolean>, LocalDate>()
+        val earliestExpiry = mutableMapOf<Pair<Int, Boolean>, LocalDate>()
         var orderWarning = false
         lines.forEachIndexed { index, line ->
             var previousDateEnd = -1
@@ -36,8 +38,12 @@ internal class FieldExtractor(
                     ((line.confidence ?: 0f).coerceIn(0f, 1f) * 10).toInt()
                 val layout = line.page to line.fromPdfTextLayer
                 when (field) {
-                    DateField.ISSUE, DateField.DOCUMENT_ISSUE, DateField.EFFECTIVE -> mostRecentStart[layout] = match.dates
+                    DateField.ISSUE, DateField.DOCUMENT_ISSUE, DateField.EFFECTIVE -> {
+                        mostRecentStart[layout] = match.dates
+                        earliestStart.merge(layout, match.dates.min(), ::minOf)
+                    }
                     DateField.EXPIRY -> {
+                        earliestExpiry.merge(layout, match.dates.min(), ::minOf)
                         val starts = mostRecentStart[layout].orEmpty()
                         if (starts.isNotEmpty() && match.dates.any { it < starts.min() }) orderWarning = true
                     }
@@ -51,9 +57,34 @@ internal class FieldExtractor(
                 }
             }
         }
-        val candidates = (result + mrz).sortedByDescending { it.score }
+        orderWarning = orderWarning || earliestExpiry.any { (layout, expiry) ->
+            earliestStart[layout]?.let { expiry < it } == true
+        }
+        val all = result + mrz
+        val labeledDates = all.asSequence().filter { it.field != DateField.UNKNOWN }
+            .map { it.page to it.date }.toSet()
+        val candidates = all.filterNot { it.field == DateField.UNKNOWN && (it.page to it.date) in labeledDates }
+            .sortedByDescending { it.score }
         return DocumentRecognition(template, candidates, noExpiryLabels.any { containsPhrase(text, it) },
             orderWarning && "order_validity_dates" in template.checks)
+    }
+
+    fun locatePdfTableCells(
+        lines: List<TextLine>, locate: (Int, IntRange) -> TextLine?
+    ): List<TextLine> {
+        val template = classify(lines.joinToString(" ") { it.text.lowercase(Locale.ROOT) })
+        return lines.flatMapIndexed { index, line ->
+            val dates = DateReader.findPrintedDates(line.text, template.formats)
+            val labels = findLabels(line.text, template)
+            val ranges = when {
+                dates.isEmpty() && labels.size > 1 -> labels.map { it.range }
+                labels.isEmpty() && dates.size > 1 &&
+                    line.text.take(dates.first().range.first).none(Char::isLetterOrDigit) -> dates.map { it.range }
+                else -> return@flatMapIndexed listOf(line)
+            }
+            val cells = ranges.mapNotNull { locate(index, it) }
+            if (cells.size == ranges.size) cells else listOf(line)
+        }
     }
 
     private fun classify(text: String): DocumentTemplate {
@@ -86,9 +117,9 @@ internal class FieldExtractor(
         lines: List<TextLine>, labels: List<List<Label>>, dates: List<List<DateMatch>>
     ): Map<Int, SplitLabel> {
         val available = labels.mapIndexedNotNull { index, lineLabels ->
-            val label = lineLabels.lastOrNull() ?: return@mapIndexedNotNull null
             val lastDateEnd = dates[index].lastOrNull()?.range?.last ?: -1
-            (index to label).takeIf { label.range.first > lastDateEnd }
+            val label = lineLabels.singleOrNull { it.range.first > lastDateEnd } ?: return@mapIndexedNotNull null
+            index to label
         }.toMap().toMutableMap()
         val openDates = lines.indices.filter { index ->
             val first = dates[index].firstOrNull() ?: return@filter false
@@ -96,6 +127,7 @@ internal class FieldExtractor(
         }
         val links = openDates.flatMap { dateLine ->
             available.keys.mapNotNull { labelLine ->
+                if (labelLine == dateLine) return@mapNotNull null
                 spatialDistance(lines[labelLine], lines[dateLine])
                     ?.let { LabelLink(labelLine, dateLine, it) }
             }

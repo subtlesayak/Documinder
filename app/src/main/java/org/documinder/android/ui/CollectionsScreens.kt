@@ -17,7 +17,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -98,7 +99,7 @@ internal fun ProfilesScreen(
             }
             items(owned, key = { it.id }) { DocumentCard(it, today) { openDocument(it) } }
         }
-        status?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        item { OperationStatus(status, error = true) }
     }
 
     editing?.let { initial ->
@@ -139,12 +140,20 @@ internal fun ProfilesScreen(
 private fun ProfileDialog(initial: Profile, close: () -> Unit, save: (Profile) -> Unit) = key(initial.id) {
     var name by remember { mutableStateOf(initial.name) }
     var kind by remember { mutableStateOf(initial.kind) }
+    var attempted by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val nameError = when {
+        name.isBlank() -> "Enter a profile name."
+        name.trim().length > 160 -> "Use 160 characters or fewer."
+        else -> null
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(if (initial.name.isBlank()) "Add profile" else "Edit profile") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Profile name") }, singleLine = true)
+                EditorTextField("Profile name", name, { name = it }, Modifier.focusRequester(focus),
+                    nameError.takeIf { attempted })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProfileKind.entries.forEach { type ->
                         FilterChip(kind == type, { kind = type }, { Text(type.label) })
@@ -152,8 +161,10 @@ private fun ProfileDialog(initial: Profile, close: () -> Unit, save: (Profile) -
                 }
             }
         },
-        confirmButton = { TextButton(enabled = name.trim().length in 1..160, onClick = {
-            save(initial.copy(name = name.trim(), kind = kind))
+        confirmButton = { TextButton(onClick = {
+            attempted = true
+            if (nameError == null) save(initial.copy(name = name.trim(), kind = kind))
+            else focus.requestFocus()
         }) { Text("Save profile") } },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } }
     )
@@ -173,7 +184,7 @@ internal fun TemplatesPanel(app: DocuminderApp, templates: List<UserTemplate>) {
         }
     }
     OutlinedButton(onClick = { draft = UserTemplate(name = "") }) { Text("Add template") }
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    OperationStatus(error, error = true)
     draft?.let { item ->
         TemplateEditor(item, { draft = null }) { value ->
             scope.launch {
@@ -207,28 +218,50 @@ private fun TemplateEditor(initial: UserTemplate, close: () -> Unit, save: (User
     var fields by remember { mutableStateOf(initial.fields.joinToString()) }
     var offsets by remember { mutableStateOf(initial.reminders.sortedDescending().joinToString()) }
     var instructions by remember { mutableStateOf(initial.instructions) }
+    var attempted by remember { mutableStateOf(false) }
     val tokens = { raw: String -> raw.split(',').map(String::trim).filter(String::isNotEmpty).distinct() }
     val reminders = tokens(offsets).map(String::toIntOrNull)
-    val valid = name.trim().length in 1..160 && tokens(fields).size <= 20 &&
-        tokens(keywords).size <= 25 && tokens(labels).size <= 25 && reminders.size <= 50 &&
-        (tokens(fields) + tokens(keywords) + tokens(labels)).all { it.length <= 100 } &&
-        reminders.all { it != null && it in -365..3650 } && instructions.length <= 10_000
+    fun listError(value: String, limit: Int): String? {
+        val entries = tokens(value)
+        return when {
+            entries.size > limit -> "Use up to $limit entries."
+            entries.any { it.length > 100 } -> "Use 100 characters or fewer per entry."
+            else -> null
+        }
+    }
+    val nameError = when {
+        name.isBlank() -> "Enter a category name."
+        name.trim().length > 160 -> "Use 160 characters or fewer."
+        else -> null
+    }
+    val keywordError = listError(keywords, 25)
+    val labelError = listError(labels, 25)
+    val fieldError = listError(fields, 20)
+    val reminderError = "Use up to 50 whole numbers from −365 to 3650.".takeIf {
+        reminders.size > 50 || reminders.any { it == null || it !in -365..3650 }
+    }
+    val instructionsError = "Use 10,000 characters or fewer.".takeIf { instructions.length > 10_000 }
+    val valid = listOf(nameError, keywordError, labelError, fieldError, reminderError, instructionsError).all { it == null }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(if (initial.name.isBlank()) "Add template" else "Edit template") },
         text = {
             Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Category name") }, singleLine = true)
-                Text("Separate list entries with commas.")
-                OutlinedTextField(keywords, { keywords = it }, label = { Text("Recognition keywords") })
-                OutlinedTextField(labels, { labels = it }, label = { Text("Additional expiry labels") })
-                OutlinedTextField(fields, { fields = it }, label = { Text("Custom field names") })
-                OutlinedTextField(offsets, { offsets = it }, label = { Text("Reminder offsets in days") })
-                OutlinedTextField(instructions, { instructions = it }, label = { Text("Renewal instructions") })
+                EditorTextField("Category name", name, { name = it }, Modifier, nameError.takeIf { attempted })
+                EditorTextField("Recognition keywords", keywords, { keywords = it }, Modifier,
+                    keywordError.takeIf { attempted }, "Separate keywords with commas.", singleLine = false)
+                EditorTextField("Additional expiry labels", labels, { labels = it }, Modifier,
+                    labelError.takeIf { attempted }, "Example: valid through, coverage ends", singleLine = false)
+                EditorTextField("Custom field names", fields, { fields = it }, Modifier,
+                    fieldError.takeIf { attempted }, "Separate names with commas.", singleLine = false)
+                ReminderOffsetsInput(offsets, { offsets = it }, Modifier, reminderError.takeIf { attempted }, limit = 50)
+                EditorTextField("Renewal instructions", instructions, { instructions = it }, Modifier,
+                    instructionsError.takeIf { attempted }, singleLine = false)
             }
         },
-        confirmButton = { TextButton(enabled = valid, onClick = {
-            save(initial.copy(name = name.trim(), keywords = tokens(keywords), expiryLabels = tokens(labels),
+        confirmButton = { TextButton(onClick = {
+            attempted = true
+            if (valid) save(initial.copy(name = name.trim(), keywords = tokens(keywords), expiryLabels = tokens(labels),
                 fields = tokens(fields), reminders = reminders.filterNotNull().toSet(), instructions = instructions.trim(),
                 version = if (initial.name.isBlank()) 1 else initial.version + 1))
         }) { Text("Save template") } },

@@ -23,12 +23,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0
+          packages: platform-tools platforms;android-37.2 build-tools;37.0.0
       - run: bash ./gradlew :app:assemble${{ matrix.variant }} :app:assemble${{ matrix.variant }}AndroidTest :app:test${{ matrix.variant }}UnitTest :app:lint${{ matrix.variant }}
       - name: Verify APK permissions and alignment
         run: |
           set -eo pipefail
-          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
           apk="app/build/outputs/apk/${{ matrix.edition }}/debug/app-${{ matrix.edition }}-debug.apk"
           permissions=$("$build_tools/aapt" dump permissions "$apk")
           if grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)' <<< "$permissions"; then

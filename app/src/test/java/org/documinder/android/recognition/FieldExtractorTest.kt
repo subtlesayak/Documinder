@@ -96,8 +96,10 @@ class FieldExtractorTest {
     }
 
     @Test fun parsesLocalizedMonthNamesAndNonAsciiDigits() {
-        val dates = DateReader.find("Expiration ٢٩ févr. ٢٠٢٨", setOf(DateFormat.WORD_MONTH), Locale.FRANCE)
-        assertEquals(LocalDate.of(2028, 2, 29), dates.single().dates.single())
+        for (locale in listOf(Locale.FRANCE, Locale.UK)) {
+            val dates = DateReader.find("Expiration ٢٩ févr. ٢٠٢٨", setOf(DateFormat.WORD_MONTH), locale)
+            assertEquals(LocalDate.of(2028, 2, 29), dates.single().dates.single())
+        }
     }
 
     @Test fun explicitNoExpiryKeepsUnlabeledDatesOutOfExpiry() {
@@ -153,8 +155,40 @@ class FieldExtractorTest {
         assertEquals(DateField.UNKNOWN, result.candidates.single { it.date == LocalDate.of(2032, 4, 28) }.field)
     }
 
+    @Test fun flattenedPdfTableUsesCellPositions() {
+        val lines = listOf(
+            TextLine("Document issue date Expiry date", fromPdfTextLayer = true),
+            TextLine("27/04/2034 28/04/2035", fromPdfTextLayer = true)
+        )
+        val positioned = extractor.locatePdfTableCells(lines) { row, range ->
+            val left = if (range.first == 0) 48 else 344
+            val top = 40 + row * 25
+            lines[row].copy(text = lines[row].text.substring(range), box = TextBox(left, top, left + 100, top + 14))
+        }
+        val result = extractor.extract(positioned, today)
+        assertEquals(LocalDate.of(2034, 4, 27), result.candidates.single { it.field == DateField.DOCUMENT_ISSUE }.date)
+        assertEquals(LocalDate.of(2035, 4, 28), result.expiryOptions.single().date)
+
+        val withoutPositions = extractor.locatePdfTableCells(lines) { _, _ -> null }
+        assertEquals(lines, withoutPositions)
+        val unresolved = extractor.extract(withoutPositions, today)
+        assertTrue(unresolved.expiryOptions.isEmpty())
+        assertEquals(2, unresolved.candidates.count { it.field == DateField.UNKNOWN })
+    }
+
+    @Test fun labeledDatesRemoveUnlabeledDuplicatesOnTheSamePage() {
+        val result = extractor.extract(listOf(
+            TextLine("Issue date 2034-04-27"),
+            TextLine("Printed 2034-04-27"),
+            TextLine("Printed 2034-04-27", page = 1)
+        ), today)
+        assertEquals(2, result.candidates.size)
+        assertEquals(1, result.candidates.single { it.field == DateField.UNKNOWN }.page)
+    }
+
     @Test fun suspiciousDateOrderPromptsReview() {
         assertTrue(read("Issue date 2028-10-29", "Expiry date 2027-10-29").dateOrderWarning)
+        assertTrue(read("Expiry date 2027-10-29", "Issue date 2028-10-29").dateOrderWarning)
         assertFalse(read("Issue date 2027-10-29", "Expiry date 2028-10-29").dateOrderWarning)
     }
 

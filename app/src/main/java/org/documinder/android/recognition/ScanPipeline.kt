@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import org.documinder.android.data.AttachmentStore
 import org.documinder.android.security.MemoryDescriptor
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -180,13 +181,13 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
 
     @RequiresApi(35)
     private fun readTextLayer(page: PdfRenderer.Page): List<TextLine> =
-        runCatching { toTextLines(page.textContents, page.width, page.height) }.getOrDefault(emptyList())
+        runCatching { toTextLines(page.textContents, page.width, page.height, page::searchText) }.getOrDefault(emptyList())
 
     @RequiresExtension(extension = Build.VERSION_CODES.S, version = 13)
     private fun readBackportedTextLayers(uri: Uri): List<List<TextLine>> = openBackportedRenderer(uri).use {
         require(it.pageCount in 1..30)
         (0 until it.pageCount).map { index ->
-            it.openPage(index).use { page -> toTextLines(page.textContents, page.width, page.height) }
+            it.openPage(index).use { page -> toTextLines(page.textContents, page.width, page.height, page::searchText) }
         }
     }
 
@@ -203,19 +204,38 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
 
     // Both guarded callers provide PdfPageTextContent, through API 35 or SDK Extension 13.
     @SuppressLint("NewApi")
-    private fun toTextLines(parts: List<PdfPageTextContent>, width: Int, height: Int): List<TextLine> =
-        parts.flatMap { part ->
-            val text = part.text.lineSequence().filter(String::isNotBlank).toList()
+    private fun toTextLines(
+        parts: List<PdfPageTextContent>, width: Int, height: Int, search: (String) -> List<PageMatchBounds>
+    ): List<TextLine> {
+        val offsets = mutableListOf<Int>()
+        var partStart = 0
+        val lines = parts.flatMap { part ->
+            val text = Regex("[^\\r\\n]+").findAll(part.text).filter { it.value.isNotBlank() }.toList()
             val bounds = part.bounds
-            text.mapIndexed { index, value ->
+            val partLines = text.mapIndexed { index, value ->
+                offsets += partStart + value.range.first
                 val lineBounds = bounds.getOrNull(index).takeIf { bounds.size == text.size }
-                val box = (lineBounds ?: bounds.firstOrNull())?.let {
-                    TextBox(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
-                }
+                val box = lineBounds?.let { TextBox(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
                 val region = lineBounds?.let { scanRegion(it, width, height, 0) }
-                TextLine(value, box, fromPdfTextLayer = true, region = region)
+                TextLine(value.value, box, fromPdfTextLayer = true, region = region)
             }
+            partStart += part.text.length
+            partLines
         }
+        val matchesByText = mutableMapOf<String, List<PageMatchBounds>>()
+        return extractor.locatePdfTableCells(lines) { index, range ->
+            val value = lines[index].text.substring(range)
+            val matches = matchesByText.getOrPut(value) { runCatching { search(value) }.getOrDefault(emptyList()) }
+            val offset = offsets[index] + range.first
+            val match = matches.singleOrNull() ?: matches.minByOrNull { abs(it.textStartIndex - offset) }
+                ?.takeIf { abs(it.textStartIndex - offset) <= 2 }
+            val bounds = match?.bounds?.singleOrNull()
+            val region = bounds?.let { scanRegion(it, width, height, 0) }
+            if (bounds == null || region == null) null else
+                TextLine(value, TextBox(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt()),
+                    fromPdfTextLayer = true, region = region)
+        }
+    }
 
     suspend fun importedImage(uri: Uri): Bitmap = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT >= 28) {

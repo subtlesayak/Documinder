@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -68,7 +70,8 @@ internal fun CalendarScreen(documents: List<Document>, today: LocalDate, modifie
         .sortedBy { it.expiry }
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
-    val showGrid = configuration.screenWidthDp >= 376 && configuration.fontScale <= 1.3f
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value }
+    val showGrid = width >= 376 && configuration.fontScale <= 1.3f
     val day = selectedDay?.takeIf { showGrid }?.let(month::atDay)
     val visible = day?.let { date -> dates.filter { it.expiry == date } } ?: dates
     val name = month.format(DateTimeFormatter.ofPattern("MMMM uuuu", locale))
@@ -175,7 +178,7 @@ internal fun CalendarActions(documents: List<Document>, canAddSingle: Boolean = 
         OutlinedButton(onClick = { names = false; export = true }) { Text("Export calendar file") }
         if (canAddSingle) OutlinedButton(onClick = { names = false; calendar = true }) { Text("Add to device calendar") }
     }
-    status?.let { Text(it) }
+    OperationStatus(status, error = status?.startsWith("Couldn’t") == true)
     if (export || calendar) {
         AlertDialog(
             onDismissRequest = { calendar = false; export = false },

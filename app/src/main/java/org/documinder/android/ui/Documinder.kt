@@ -61,6 +61,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -106,6 +108,9 @@ internal fun Documinder(
     privacy: PrivacyOptions,
     useDeviceColors: Boolean,
     editorSession: DocumentEditorSession,
+    scanSession: ScanSession,
+    launchScanFilePicker: () -> Unit,
+    launchScanCameraPermission: () -> Unit,
     authenticate: (() -> Unit, () -> Unit) -> Unit,
     requestNotifications: () -> Unit,
     requestedRenewal: String?,
@@ -129,7 +134,7 @@ internal fun Documinder(
     var confirmDiscard by remember { mutableStateOf(false) }
     var addOptions by remember { mutableStateOf(false) }
     var pickingTemplate by remember { mutableStateOf(false) }
-    var scanEntry by remember { mutableStateOf<ScanEntry?>(null) }
+    val activeScan = scanSession.draft
     var documentQuery by remember { mutableStateOf("") }
     var documentCategory by remember { mutableStateOf<String?>(null) }
     var selectedProfileId by remember { mutableStateOf<String?>(null) }
@@ -142,8 +147,8 @@ internal fun Documinder(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(lifecycle) { today = LocalDate.now() }
-    LaunchedEffect(requestedRenewal, documents, editor, scanEntry) {
-        if (requestedRenewal != null && documents != null && editor == null && scanEntry == null) {
+    LaunchedEffect(requestedRenewal, documents, editor, activeScan) {
+        if (requestedRenewal != null && documents != null && editor == null && activeScan == null) {
             val record = documents.firstOrNull { it.id == requestedRenewal && !it.archived }
             if (record != null) {
                 addOptions = false
@@ -193,11 +198,16 @@ internal fun Documinder(
         confirmDiscard = false
     }
 
+    fun closeScan() {
+        scanSession.close()
+        addOptions = true
+    }
+
     fun goBack() {
         if (editorSession.saving) return
         when {
             editor != null -> if (editor.dirty) confirmDiscard = true else closeEditor()
-            scanEntry != null -> scanEntry = null
+            activeScan != null -> closeScan()
             pickingTemplate -> pickingTemplate = false
             addOptions -> addOptions = false
             detailId != null -> detailId = null
@@ -207,13 +217,13 @@ internal fun Documinder(
         }
     }
 
-    val activeScan = scanEntry
     val nested = editor != null || activeScan != null || detailId != null || addOptions
     val settingsDetail = destination == Destination.SETTINGS && settingsPage != null
     val configuration = LocalConfiguration.current
-    val compactLabels = configuration.screenWidthDp < 375 || configuration.fontScale > 1.2f
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value }
+    val compactLabels = width < 375 || configuration.fontScale > 1.2f
     val shortLabels = configuration.fontScale > 1.35f &&
-        configuration.screenWidthDp / configuration.fontScale < 270
+        width / configuration.fontScale < 270
     BackHandler(enabled = nested || destination != Destination.OVERVIEW) { goBack() }
     CompositionLocalProvider(LocalDateOrder provides dateOrder) {
         Scaffold(
@@ -265,8 +275,10 @@ internal fun Documinder(
                     documents == null && outcome == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     documents == null -> Text("The encrypted vault couldn’t be opened.", frame.padding(24.dp))
                     editing != null -> DocumentEditor(editing, frame, profiles, templates, documents, editorSession.saving, ::save)
-                    activeScan != null -> ScanScreen(frame, templates, activeScan, onClose = { scanEntry = null }) { draft, attachment ->
-                        scanEntry = null
+                    activeScan != null -> ScanScreen(
+                        frame, templates, scanSession, activeScan, launchScanFilePicker, launchScanCameraPermission, ::closeScan
+                    ) { draft, attachment ->
+                        closeScan()
                         editorSession.open(draft, attachment)
                     }
                     pickingTemplate -> {
@@ -276,7 +288,7 @@ internal fun Documinder(
                             editorSession.open(draft)
                         }
                     }
-                    addOptions -> AddDocumentScreen(frame, { scanEntry = it }, { editorSession.open(Document(title = "")) }, { pickingTemplate = true })
+                    addOptions -> AddDocumentScreen(frame, scanSession::open, { editorSession.open(Document(title = "")) }, { pickingTemplate = true })
                     detail != null -> {
                         DocumentDetail(detail, today, frame, profiles.find { it.id == detail.profileId },
                             { editorSession.open(detail) }, { renewing = true }, ::save, ::remove) {
@@ -397,7 +409,8 @@ private fun Overview(documents: List<Document>, today: LocalDate, modifier: Modi
     val upcoming = active.filter { it.expiry != null && it.validity(today) == Validity.VALID }.sortedBy { it.expiry }
     val counts = active.groupingBy { it.validity(today) }.eachCount()
     val configuration = LocalConfiguration.current
-    val columns = if (configuration.screenWidthDp >= 360 && configuration.fontScale <= 1.25f) 3 else 2
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value }
+    val columns = if (width >= 360 && configuration.fontScale <= 1.25f) 3 else 2
     val renewals = active.mapNotNull { document ->
         val value = document.fields[org.documinder.android.recognition.DateField.RENEWAL.label] ?: return@mapNotNull null
         val date = runCatching { LocalDate.parse(value) }.getOrNull() ?: return@mapNotNull null

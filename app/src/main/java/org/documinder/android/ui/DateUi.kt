@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -95,7 +97,6 @@ internal fun DateOrderSettings(order: DateOrder, select: (DateOrder) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExpiryDateInput(
     label: String,
@@ -116,26 +117,32 @@ internal fun ExpiryDateInput(
             isError = error != null)
         TextButton(onClick = { picker = true }) { Text("Pick a date") }
     }
-    val screen = LocalConfiguration.current
-    if (picker && (screen.screenWidthDp < 360 || screen.screenHeightDp < 450)) {
-        CompactExpiryPicker(date, { onInput(order.formatInput(it)) }, { picker = false })
-    } else if (picker) {
+    if (picker) ChooseDateDialog(date, { onInput(order.formatInput(it)) }, { picker = false })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChooseDateDialog(date: LocalDate?, select: (LocalDate) -> Unit, close: () -> Unit) {
+    val size = LocalWindowInfo.current.containerSize
+    val compact = with(LocalDensity.current) { size.width.toDp() < 360.dp || size.height.toDp() < 450.dp }
+    if (compact) {
+        CompactExpiryPicker(date, select, close)
+    } else {
         val state = rememberDatePickerState(
             initialSelectedDateMillis = date?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
             yearRange = 1900..9999
         )
         DatePickerDialog(
-            onDismissRequest = { picker = false },
+            onDismissRequest = close,
             confirmButton = {
                 TextButton(enabled = state.selectedDateMillis != null, onClick = {
                     state.selectedDateMillis?.let {
-                        val picked = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate()
-                        onInput(order.formatInput(picked))
+                        select(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate())
                     }
-                    picker = false
+                    close()
                 }) { Text("Use date") }
             },
-            dismissButton = { TextButton(onClick = { picker = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } }
         ) {
             DatePicker(state, Modifier.verticalScroll(rememberScrollState()), showModeToggle = false)
         }

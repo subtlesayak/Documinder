@@ -9,15 +9,21 @@ import android.graphics.pdf.PdfRenderer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,12 +33,23 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +108,7 @@ internal fun AttachmentsPanel(store: AttachmentStore, documentId: String) {
     OutlinedButton(enabled = !busy, onClick = { import.launch(arrayOf("image/*", "application/pdf")) }) {
         Text(if (busy) "Attaching…" else "Attach file")
     }
-    status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    OperationStatus(status, error = true)
 
     viewing?.let { PreviewAttachment(store, it) { viewing = null } }
     sharing?.let { attachment ->
@@ -139,27 +156,88 @@ private fun PreviewAttachment(store: AttachmentStore, attachment: Attachment, cl
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { Result.failure(error) }
     }
-    AlertDialog(onDismissRequest = close,
-        title = { Text(attachment.name, maxLines = 2) },
-        text = {
-            when {
-                preview == null -> CircularProgressIndicator()
-                preview?.isFailure == true -> Text("Couldn’t preview the attachment.")
-                else -> preview?.getOrNull()?.let {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Image(it.bitmap.asImageBitmap(), "Attachment preview", Modifier.fillMaxWidth().heightIn(max = 460.dp))
-                        if (it.pages > 1) {
-                            Text("Page ${page + 1} of ${it.pages}")
-                            FlowRow {
-                                TextButton(enabled = page > 0, onClick = { page-- }) { Text("Previous") }
-                                TextButton(enabled = page < it.pages - 1, onClick = { page++ }) { Text("Next") }
-                            }
-                        }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(attachment.name, Modifier.align(Alignment.CenterVertically).semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = close) { Text("Close") }
+                }
+                val rendered = preview?.getOrNull()
+                when {
+                    rendered != null -> ZoomablePage(
+                        rendered, page, Modifier.weight(1f),
+                        previous = { page-- }, next = { page++ }
+                    )
+                    else -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        if (preview == null) CircularProgressIndicator()
+                        else OperationStatus("Couldn’t preview the attachment.", error = true)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("Close") } })
+        }
+    }
+}
+
+@Composable
+private fun ZoomablePage(
+    rendered: RenderedAttachment,
+    page: Int,
+    modifier: Modifier,
+    previous: () -> Unit,
+    next: () -> Unit
+) {
+    val bitmap = rendered.bitmap
+    var size by remember(bitmap) { mutableStateOf(IntSize.Zero) }
+    var zoom by remember(bitmap) { mutableStateOf(1f) }
+    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+
+    fun clamp(pan: Offset): Offset {
+        val fit = minOf(size.width.toFloat() / bitmap.width, size.height.toFloat() / bitmap.height)
+        val x = ((bitmap.width * fit * zoom - size.width) / 2f).coerceAtLeast(0f)
+        val y = ((bitmap.height * fit * zoom - size.height) / 2f).coerceAtLeast(0f)
+        return Offset(pan.x.coerceIn(-x, x), pan.y.coerceIn(-y, y))
+    }
+
+    fun scale(nextZoom: Float, pan: Offset = Offset.Zero) {
+        val previousZoom = zoom
+        zoom = nextZoom.coerceIn(1f, 4f)
+        offset = clamp(offset * (zoom / previousZoom) + pan)
+    }
+
+    val transform = rememberTransformableState { magnification, pan, _ -> scale(zoom * magnification, pan) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged {
+                size = it
+                offset = clamp(offset)
+            }.transformable(transform),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(bitmap.asImageBitmap(), "Attachment preview", Modifier.fillMaxSize().graphicsLayer {
+                scaleX = zoom
+                scaleY = zoom
+                translationX = offset.x
+                translationY = offset.y
+            })
+        }
+        if (rendered.pages > 1) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(enabled = page > 0, onClick = previous) { Text("Previous page") }
+                Text("Page ${page + 1} of ${rendered.pages}", Modifier.align(Alignment.CenterVertically).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                })
+                TextButton(enabled = page < rendered.pages - 1, onClick = next) { Text("Next page") }
+            }
+        }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            TextButton(enabled = zoom > 1f, onClick = { scale(zoom / 1.5f) }) { Text("Zoom out") }
+            TextButton(enabled = zoom < 4f, onClick = { scale(zoom * 1.5f) }) { Text("Zoom in") }
+            TextButton(enabled = zoom > 1f, onClick = { scale(1f) }) { Text("Fit page") }
+            Text("${(zoom * 100).roundToInt()}%", Modifier.align(Alignment.CenterVertically).padding(start = 6.dp))
+        }
+    }
 }
 
 private suspend fun render(store: AttachmentStore, ref: Attachment, page: Int): RenderedAttachment = withContext(Dispatchers.IO) {
@@ -168,7 +246,7 @@ private suspend fun render(store: AttachmentStore, ref: Attachment, page: Int): 
         val renderer = try { PdfRenderer(descriptor) } catch (error: Exception) { descriptor.close(); throw error }
         renderer.use { pdf ->
             pdf.openPage(page).use {
-                val scale = minOf(2f, 1350f / maxOf(it.width, it.height))
+                val scale = minOf(3f, 2000f / maxOf(it.width, it.height))
                 val bitmap = Bitmap.createBitmap((it.width * scale).roundToInt().coerceAtLeast(1),
                     (it.height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -37,8 +39,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -85,6 +87,11 @@ internal fun DocumentEditor(
     var fields by draft::fields
     var attempted by draft::attempted
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    var focusTarget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusTarget) {
+        focusTarget?.let { requesters[it]?.requestFocus() }
+        focusTarget = null
+    }
     fun focus(field: String): Modifier = Modifier.focusRequester(requesters.getOrPut(field) { FocusRequester() })
 
     val expiry = if (expires) dateOrder.parseInput(date) else null
@@ -93,9 +100,7 @@ internal fun DocumentEditor(
     val validOffsets = parsedOffsets.size <= 100 && parsedOffsets.all { it != null && it in -365..3650 }
     val reminderTime = runCatching { LocalTime.parse(time.trim()) }
         .getOrNull()?.takeIf { it.second == 0 && it.nano == 0 }
-    val parsedDates = customDates.lines().map(String::trim).filter(String::isNotEmpty).map { raw ->
-        runCatching { LocalDateTime.parse(raw.replace(' ', 'T')) }.getOrNull()?.takeIf { it.year in 1900..9999 }
-    }
+    val parsedDates = customDates.lines().filter(String::isNotBlank).map(::reminderDateTime)
     val parsedTags = tags.split(',').map(String::trim).filter(String::isNotEmpty).toSet()
     val months = recurrence.trim().toIntOrNull()
     val errors = buildMap {
@@ -104,7 +109,9 @@ internal fun DocumentEditor(
         if (category.isBlank()) put("category", "Enter a category.")
         else if (category.trim().length > 160) put("category", "Use 160 characters or fewer.")
         if (expires && expiry == null) put("expiry", "Enter a valid date in ${dateOrder.example} or YYYY-MM-DD.")
-        if (expires && remind && !validOffsets) put("offsets", "Enter up to 100 numbers from −365 to 3650, separated by commas.")
+        if (expires && remind && !validOffsets) put("offsets", if (offsets.isBlank())
+            "Choose a reminder day or turn off local reminders."
+        else "Enter up to 100 numbers from −365 to 3650, separated by commas.")
         if (expires && remind && reminderTime == null) put("time", "Enter a time in 24-hour format, such as 09:00.")
         if (parsedTags.size > 30 || parsedTags.any { it.length > 80 }) put("tags", "Use up to 30 tags of 80 characters each.")
         if (parsedDates.size > 50 || parsedDates.any { it == null }) put("dates", "Enter up to 50 dates and times, one per line. Use YYYY-MM-DD HH:MM.")
@@ -156,10 +163,8 @@ internal fun DocumentEditor(
                 }
             }, { Text("Local reminders") })
             if (remind) {
-                EditorTextField("Days before expiry", offsets, { offsets = it }, focus("offsets"), error("offsets"),
-                    "Separate days with commas. Use 0 for expiry day and negative numbers for overdue reminders.")
-                EditorTextField("Reminder time", time, { time = it }, focus("time"), error("time"),
-                    "Use 24-hour local time, such as 09:00.")
+                ReminderOffsetsInput(offsets, { offsets = it }, focus("offsets"), error("offsets"), limit = 100)
+                ReminderTimeInput(time, { time = it }, focus("time"), error("time"))
             }
         }
         if (profiles.isNotEmpty()) {
@@ -172,10 +177,8 @@ internal fun DocumentEditor(
             }
         }
         EditorTextField("Tags", tags, { tags = it }, focus("tags"), error("tags"), "Separate tags with commas.", singleLine = false)
-        EditorTextField("Specific reminder dates and times", customDates, { customDates = it }, focus("dates"), error("dates"),
-            "One per line, in local time. Example 2030-01-01 09:00.", singleLine = false)
-        EditorTextField("Renew every (months)", recurrence, { recurrence = it }, focus("recurrence"), error("recurrence"),
-            "Optional. Used to suggest the next date when you renew.")
+        SpecificRemindersInput(customDates, { customDates = it }, focus("dates"), error("dates"))
+        RecurrenceInput(recurrence, { recurrence = it }, focus("recurrence"), error("recurrence"))
         EditorTextField("Renewal instructions", renewal, { renewal = it }, focus("renewal"), error("renewal"), singleLine = false)
         fields.toSortedMap().forEach { (label, value) ->
             EditorTextField(label, value, { fields = fields + (label to it) }, focus("field:$label"),
@@ -190,7 +193,7 @@ internal fun DocumentEditor(
             attempted = true
             val firstError = errors.keys.firstOrNull()
             if (firstError != null) {
-                requesters.getValue(firstError).requestFocus()
+                focusTarget = firstError
             } else {
                 val effectiveTime = reminderTime ?: document.reminderTime
                 val scheduleChanged = expiry != document.expiry ||
@@ -211,7 +214,7 @@ internal fun DocumentEditor(
 }
 
 @Composable
-private fun EditorTextField(
+internal fun EditorTextField(
     label: String,
     value: String,
     change: (String) -> Unit,
@@ -219,12 +222,14 @@ private fun EditorTextField(
     error: String?,
     hint: String? = null,
     singleLine: Boolean = true,
-    minLines: Int = 1
+    minLines: Int = 1,
+    keyboard: KeyboardType = KeyboardType.Text
 ) {
     val support = error ?: hint
     OutlinedTextField(value, change, modifier.fillMaxWidth(), label = { Text(label) },
         supportingText = support?.let { { Text(it) } },
-        singleLine = singleLine, minLines = minLines, isError = error != null)
+        singleLine = singleLine, minLines = minLines, isError = error != null,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard))
 }
 
 @Composable

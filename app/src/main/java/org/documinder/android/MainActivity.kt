@@ -41,6 +41,7 @@ import org.documinder.android.security.PrivacyOptions
 import org.documinder.android.ui.Documinder
 import org.documinder.android.ui.DocuminderTheme
 import org.documinder.android.ui.DocumentEditorSession
+import org.documinder.android.ui.ScanSession
 
 class MainActivity : FragmentActivity() {
     private val app get() = application as DocuminderApp
@@ -48,6 +49,13 @@ class MainActivity : FragmentActivity() {
     private var onAuthFailure: (() -> Unit)? = null
     private lateinit var prompt: BiometricPrompt
     private var requestedRenewal by mutableStateOf<String?>(null)
+    private val scanSession by lazy { ViewModelProvider(this)[ScanSession::class.java] }
+    private val scanFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        scanSession.filePicked(uri)
+    }
+    private val scanCameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        scanSession.cameraPermission(granted)
+    }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         ReminderScheduler.reconcile(this)
     }
@@ -82,7 +90,13 @@ class MainActivity : FragmentActivity() {
             val locked = remember(privacy, revision) { privacy?.let(app.privacy::requiresAuthentication) ?: true }
             SideEffect { updateScreenshotProtection(privacy?.protectScreen != false || locked) }
             if (privacy != null && !locked) {
-                Documinder(app, privacy, useDeviceColors, editor, ::authenticate, ::requestNotifications, requestedRenewal) {
+                Documinder(
+                    app, privacy, useDeviceColors, editor, scanSession,
+                    launchScanFilePicker = { scanFilePicker.launch(arrayOf("image/*", "application/pdf")) },
+                    launchScanCameraPermission = { scanCameraPermission.launch(Manifest.permission.CAMERA) },
+                    authenticate = ::authenticate, requestNotifications = ::requestNotifications,
+                    requestedRenewal = requestedRenewal
+                ) {
                     requestedRenewal = null
                 }
             } else {

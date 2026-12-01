@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.3 - 2026-12-01
+
+### Added
+
+- Set reminder days with presets or choose a custom number of days before or after expiry. Use date and time pickers for specific reminders, and presets or a stepper for renewal intervals.
+- Open encrypted attachments in a full-screen viewer with pinch-to-zoom, zoom buttons, and PDF page controls.
+
+### Fixed
+
+- Match issue and expiry dates to their columns in selectable PDFs. Flag an expiry before the issue date even when the expiry is printed first.
+- Recognize French month names on English-language devices and remove duplicate unlabeled readings of dates already labeled on the same page.
+- Keep a scan and its review choices in memory through app lock, including an import that returns while the app is locked.
+- Show field-specific profile, template, and backup errors. Mark operation feedback for accessibility announcements.
+- Use the current window width for responsive navigation, the calendar, and date pickers.
+
+### Build
+
+- Build with Android SDK 37.2 and target Android 17 (API 37). Android 8.0 remains the minimum. The app adds no runtime dependencies.
+
 ## 0.1.2 - 2026-12-01
 
 ### Added

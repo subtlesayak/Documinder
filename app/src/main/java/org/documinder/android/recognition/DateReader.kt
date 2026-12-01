@@ -22,7 +22,7 @@ internal object DateReader {
 
     private fun buildNamedMonths(locale: Locale): NamedMonths {
         val months = Month.entries.flatMap { month ->
-            listOf(Locale.ENGLISH, locale).flatMap { language ->
+            listOf(Locale.ENGLISH, Locale.FRENCH, locale).distinct().flatMap { language ->
                 listOf(TextStyle.FULL, TextStyle.SHORT, TextStyle.FULL_STANDALONE).map { style ->
                     month.getDisplayName(style, language).trimEnd('.').lowercase(Locale.ROOT) to month.value
                 }

@@ -1,5 +1,28 @@
 # Documinder UI and UX audit
 
+## 0.1.3 audit
+
+The review covered navigation, accessibility, layout, interface copy, typography, theme colors, and interaction states in both editions. The screen review included Overview, Documents, Add document, camera and scan review, the editor and renewal, attachments, Calendar, Profiles, all Settings pages, reminders, and the widget surfaces.
+
+| Area | Findings and changes |
+| --- | --- |
+| Overview, Documents, and navigation | Add document remains the entry point. Navigation and date controls use the current window width for compact layouts. |
+| Camera, import, and review | Scan content and selections stay in memory through app lock. PDF table labels use column coordinates when the text layer omits row bounds. Labeled dates suppress duplicate unlabeled copies on the same page. |
+| Document editor and templates | Chips cover common reminder days and renewal intervals. Pickers cover date and time. Custom values and existing text entries remain editable. Validation points to the affected document field. |
+| Profiles and backup | Forms explain missing values, field limits, and mismatched passwords. Backup passwords can be shown for review before submitting. |
+| Attachments | The encrypted preview opens full screen with pinch zoom, adjustable magnification, and page navigation. |
+| Calendar and operation feedback | The compact calendar can fall back to a list. Calendar exports and other asynchronous operation feedback use polite accessibility announcements. |
+| Reminders and widgets | The existing notification and widget actions were reviewed in source for Android 17. The widgets use text content. |
+
+### Verification
+
+- Both editions built with Android SDK 37.2 and target API 37. Each passed 34 local unit tests and Android lint.
+- The Standard edition passed the 13 synthetic PDF cases individually and as one combined file on Android 17. The fixtures cover selectable text, raster and mixed PDFs, rotation, ambiguous dates, issue-only documents, and an 18-date review.
+
+The full audit also includes source review of settings, widgets, accessibility states, and compact layouts. See the tester release notes for the latest device checks and gaps.
+
+## Earlier audit
+
 ## Scope and Coverage
 
 Full better-interface review of Documinder's native Android UI, using the supplied **Documinder App Design Showcase** as the visual reference. The app uses Jetpack Compose, Material 3, Glance widgets, Android system pickers, and CameraX. The reference's clear status hierarchy, compact document rows, and grouped detail actions apply to the app. Settings stays in the bottom navigation as requested.
@@ -57,6 +80,6 @@ Full better-interface review of Documinder's native Android UI, using the suppli
 
 Not verified in this audit: TalkBack speech and focus restoration, physical-camera capture with a known target, launcher-hosted widget appearance, RTL localization, and the complete set of system dynamic palettes.
 
-## Verdict
+### Earlier verdict
 
-Block
+Blocked on the findings recorded above for that build.

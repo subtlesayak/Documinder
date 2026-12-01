@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -30,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -100,8 +104,7 @@ internal fun PrivacyPanel(
             selectImport.launch(arrayOf("*/*"))
         }) { Text("Restore backup") }
     }
-    if (busy) Text("Working with your backup…")
-    status?.let { Text(it) }
+    OperationStatus(if (busy) "Working with your backup…" else status, error = status?.startsWith("Couldn’t") == true)
     target?.let { selected ->
         BackupDialog(selected.restoring, { target = null }) { password ->
             target = null
@@ -136,28 +139,44 @@ private data class BackupTarget(val uri: Uri, val restoring: Boolean)
 private fun BackupDialog(restoring: Boolean, close: () -> Unit, submit: (CharArray) -> Unit) {
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    val ready = password.length in 12..256 && (restoring || password == confirm)
+    var attempted by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+    val passwordError = when {
+        password.length < 12 -> "Use at least 12 characters."
+        password.length > 256 -> "Use 256 characters or fewer."
+        else -> null
+    }
+    val mismatch = !restoring && password != confirm
+    val showMismatch = mismatch && (attempted || confirm.isNotEmpty())
+    val transformation = if (visible) VisualTransformation.None else PasswordVisualTransformation()
     AlertDialog(
         onDismissRequest = close,
         title = { Text(if (restoring) "Restore encrypted backup?" else "Export encrypted backup?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (restoring) "Import documents and attachments. Existing document IDs will be skipped."
                     else "The selected destination receives an encrypted copy of your documents and attachments.")
-                OutlinedTextField(password, { password = it }, label = { Text("Backup password") }, singleLine = true,
-                    supportingText = { Text("Use at least 12 characters.") }, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                if (!restoring) OutlinedTextField(confirm, { confirm = it }, label = { Text("Repeat password") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Backup password") }, singleLine = true, isError = attempted && passwordError != null,
+                    supportingText = { Text(passwordError ?: "Use the same password when you restore.") },
+                    visualTransformation = transformation, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (!restoring) OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Repeat password") }, singleLine = true, isError = showMismatch,
+                    supportingText = if (showMismatch) { { Text("Passwords don’t match.") } } else null,
+                    visualTransformation = transformation, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide passwords" else "Show passwords") }
             }
         },
         confirmButton = {
-            TextButton(enabled = ready, onClick = {
-                val value = password.toCharArray()
-                password = ""
-                confirm = ""
-                submit(value)
+            TextButton(onClick = {
+                attempted = true
+                if (passwordError == null && !mismatch) {
+                    val value = password.toCharArray()
+                    password = ""
+                    confirm = ""
+                    submit(value)
+                }
             }) { Text(if (restoring) "Restore" else "Encrypt and save") }
         },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } }

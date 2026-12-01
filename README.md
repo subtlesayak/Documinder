@@ -25,7 +25,7 @@ Find Standard and FOSS APKs on [GitHub Releases](https://github.com/subtlesayak/
 
 ## Build
 
-Install JDK 21 and Android SDK Platform 36 with Android SDK Build Tools 36.0.0. Set `ANDROID_HOME` to the Android SDK directory or open the project in Android Studio.
+Install JDK 21 and Android SDK Platform 37.2 with Android SDK Build Tools 37.0.0. Set `ANDROID_HOME` to the Android SDK directory or open the project in Android Studio.
 
 ```sh
 ./gradlew :app:assembleStandardDebug :app:assembleFossDebug \

@@ -6,8 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas as BitmapCanvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -49,7 +47,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,18 +57,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.documinder.android.data.Document
 import org.documinder.android.data.DateOrder
@@ -88,129 +81,83 @@ import org.documinder.android.recognition.ScanPipeline
 internal fun ScanScreen(
     modifier: Modifier,
     templates: List<UserTemplate>,
-    entry: ScanEntry,
+    session: ScanSession,
+    draft: ScanDraft,
+    launchFilePicker: () -> Unit,
+    launchCameraPermission: () -> Unit,
     onClose: () -> Unit,
     review: (Document, PendingAttachment?) -> Unit
 ) {
     val context = LocalContext.current
-    val pipeline = remember(context, templates) {
-        ScanPipeline(context.applicationContext, templates.map(UserTemplate::recognitionTemplate))
+    val appContext = context.applicationContext
+    val pipeline = remember(appContext, templates) {
+        ScanPipeline(appContext, templates.map(UserTemplate::recognitionTemplate))
     }
-    val scope = rememberCoroutineScope()
-    var camera by remember { mutableStateOf(false) }
-    var image by remember { mutableStateOf<Bitmap?>(null) }
-    var result by remember { mutableStateOf<DocumentRecognition?>(null) }
-    var previews by remember { mutableStateOf<ScanDatePreviews?>(null) }
-    var source by remember { mutableStateOf<PendingAttachment?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    fun chooseFile() = session.chooseFile(launchFilePicker)
+    fun openCamera() {
+        draft.failure = null
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            draft.camera = true
+        } else session.requestCamera(launchCameraPermission)
+    }
 
-    fun process(read: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        failure = null
-        scope.launch {
-            try {
-                read()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                failure = "Couldn’t read this document. Try a clear image or a locally stored PDF."
-            } finally {
-                busy = false
+    LaunchedEffect(draft) {
+        if (!draft.opened) {
+            draft.opened = true
+            when (draft.entry) {
+                ScanEntry.CAMERA -> openCamera()
+                ScanEntry.IMPORT -> chooseFile()
             }
         }
     }
-
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null && entry == ScanEntry.IMPORT && !camera && failure == null) onClose()
-        if (uri != null) process {
-            camera = false
-            source = PendingAttachment.Imported(uri)
-            if (context.contentResolver.getType(uri) == "application/pdf" ||
-                uri.lastPathSegment?.endsWith(".pdf", ignoreCase = true) == true
-            ) {
-                result = pipeline.pdf(uri)
-                previews = pipeline.pdfPreviews(uri)
-            } else image = pipeline.importedImage(uri)
+    val picked = draft.pickedFile
+    LaunchedEffect(draft, picked) {
+        if (picked != null) {
+            draft.pickedFile = null
+            session.readFile(appContext, pipeline, draft, picked)
         }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        camera = it
-        if (!it) failure = "Camera permission is off. You can still import a file."
-    }
-    fun openCamera() {
-        failure = null
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera = true
-        else permission.launch(Manifest.permission.CAMERA)
-    }
-    fun chooseFile() = import.launch(arrayOf("image/*", "application/pdf"))
+    LaunchedEffect(draft.cancelledImport) { if (draft.cancelledImport) onClose() }
 
-    LaunchedEffect(entry) {
-        when (entry) {
-            ScanEntry.CAMERA -> openCamera()
-            ScanEntry.IMPORT -> chooseFile()
-        }
-    }
-    val recognized = result
-    if (recognized != null && !busy) {
-        ReviewScan(modifier, recognized, source, previews, templates.find { it.id == recognized.template.id }, review)
+    val recognized = draft.result
+    if (recognized != null && !draft.busy) {
+        ReviewScan(modifier, recognized, draft, templates.find { it.id == recognized.template.id }, review)
         return
     }
-    if (camera && !busy) {
+    if (draft.camera && !draft.busy) {
         CaptureCamera(modifier, ::chooseFile, onImage = {
-            image = it
-            source = PendingAttachment.Photo(it)
-            camera = false
+            draft.prepareCrop(it)
+            draft.source = PendingAttachment.Photo(it)
+            draft.camera = false
         }, onFailure = {
-            camera = false
-            failure = "The camera couldn’t capture a photo. Try again or import a file."
+            draft.camera = false
+            draft.failure = "The camera couldn’t capture a photo. Try again or import a file."
         })
         return
     }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(failure.orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        if (busy) {
+        OperationStatus(draft.failure, error = true)
+        if (draft.busy) {
             CircularProgressIndicator(Modifier.semantics { contentDescription = "Reading document" })
             Text("Reading on this device…")
         } else {
-            val bitmap = image
-            when {
-                bitmap != null -> CropImage(bitmap, {
-                    onClose()
-                }) { corrected ->
-                    process {
-                        try {
-                            val recognizedImage = pipeline.image(corrected)
-                            previews = pipeline.imagePreviews(corrected)
-                            if (source is PendingAttachment.Photo) source = PendingAttachment.Photo(corrected)
-                            image = null
-                            result = recognizedImage
-                        } finally {
-                            if (result == null && corrected !== bitmap) corrected.recycle()
-                        }
-                    }
-                }
-                else -> {
-                    if (failure != null) {
-                        Button(onClick = ::chooseFile) { Text("Choose file") }
-                        OutlinedButton(onClick = ::openCamera) { Text("Open camera") }
-                    }
-                }
+            val bitmap = draft.image
+            if (bitmap != null) {
+                CropImage(bitmap, draft, ::chooseFile) { corrected -> session.readImage(pipeline, draft, bitmap, corrected) }
+            } else if (draft.failure != null) {
+                Button(onClick = ::chooseFile) { Text("Choose file") }
+                OutlinedButton(onClick = ::openCamera) { Text("Open camera") }
             }
         }
     }
 }
 
-private val pageCorners = listOf(Offset(0f, 0f), Offset(1f, 0f), Offset(1f, 1f), Offset(0f, 1f))
-
 @Composable
-private fun CropImage(original: Bitmap, reset: () -> Unit, submit: (Bitmap) -> Unit) {
+private fun CropImage(original: Bitmap, draft: ScanDraft, reset: () -> Unit, submit: (Bitmap) -> Unit) {
     val context = LocalContext.current
-    var angle by remember(original) { mutableStateOf(0) }
+    val angle = draft.cropAngle
     val preview = remember(original, angle) { ScanPipeline.rotate(original, angle) }
-    var points by remember(preview) { mutableStateOf(pageCorners) }
+    val points = draft.cropPoints
     var failure by remember(preview) { mutableStateOf(false) }
     var adjustment by remember(preview) { mutableStateOf(false) }
     var selectedCorner by remember(preview) { mutableStateOf(0) }
@@ -228,7 +175,7 @@ private fun CropImage(original: Bitmap, reset: () -> Unit, submit: (Bitmap) -> U
                 detectDragGestures(
                     onDragStart = { start ->
                         val normalized = Offset(start.x / size.width, start.y / size.height)
-                        selected = points.indices.minByOrNull { (points[it] - normalized).getDistance() } ?: -1
+                        selected = draft.cropPoints.indices.minByOrNull { (draft.cropPoints[it] - normalized).getDistance() } ?: -1
                     },
                     onDragEnd = { selected = -1 }
                 ) { change, _ ->
@@ -236,7 +183,7 @@ private fun CropImage(original: Bitmap, reset: () -> Unit, submit: (Bitmap) -> U
                         change.consume()
                         val end = Offset((change.position.x / size.width).coerceIn(0f, 1f),
                             (change.position.y / size.height).coerceIn(0f, 1f))
-                        points = points.toMutableList().apply { set(selected, end) }
+                        draft.cropPoints = draft.cropPoints.toMutableList().apply { set(selected, end) }
                     }
                 }
             }) {
@@ -249,8 +196,8 @@ private fun CropImage(original: Bitmap, reset: () -> Unit, submit: (Bitmap) -> U
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { angle = (angle + 90) % 360 }) { Text("Rotate") }
-        TextButton(onClick = { points = pageCorners; failure = false }) { Text("Reset crop") }
+        OutlinedButton(onClick = { draft.cropAngle = (angle + 90) % 360; draft.cropPoints = defaultCropPoints }) { Text("Rotate") }
+        TextButton(onClick = { draft.cropPoints = defaultCropPoints; failure = false }) { Text("Reset crop") }
         TextButton(onClick = { adjustment = !adjustment }) { Text(if (adjustment) "Hide crop controls" else "Crop controls") }
     }
     if (adjustment) {
@@ -263,8 +210,8 @@ private fun CropImage(original: Bitmap, reset: () -> Unit, submit: (Bitmap) -> U
             listOf("Up" to Offset(0f, -.02f), "Down" to Offset(0f, .02f),
                 "Left" to Offset(-.02f, 0f), "Right" to Offset(.02f, 0f)).forEach { (direction, delta) ->
                 OutlinedButton(onClick = {
-                    val next = points[selectedCorner] + delta
-                    points = points.toMutableList().apply {
+                    val next = draft.cropPoints[selectedCorner] + delta
+                    draft.cropPoints = draft.cropPoints.toMutableList().apply {
                         set(selectedCorner, Offset(next.x.coerceIn(0f, 1f), next.y.coerceIn(0f, 1f)))
                     }
                 }) { Text("Move $direction") }
@@ -281,7 +228,7 @@ private fun CropImage(original: Bitmap, reset: () -> Unit, submit: (Bitmap) -> U
 }
 
 private fun correctPerspective(bitmap: Bitmap, points: List<Offset>): Bitmap {
-    if (points == pageCorners) return bitmap
+    if (points == defaultCropPoints) return bitmap
     val src = points.map { Offset(it.x * bitmap.width, it.y * bitmap.height) }
     for (i in src.indices) {
         val a = src[(i + 1) % 4] - src[i]
@@ -303,23 +250,19 @@ private fun correctPerspective(bitmap: Bitmap, points: List<Offset>): Bitmap {
 private fun ReviewScan(
     modifier: Modifier,
     result: DocumentRecognition,
-    source: PendingAttachment?,
-    previews: ScanDatePreviews?,
+    scan: ScanDraft,
     customTemplate: UserTemplate?,
     review: (Document, PendingAttachment?) -> Unit
 ) {
-    var selected by remember(result) { mutableStateOf<LocalDate?>(null) }
-    var keep by remember(result) { mutableStateOf(false) }
     var openedCrop by remember(result) { mutableStateOf<Pair<DateCandidate, Bitmap>?>(null) }
     val showCrops = remember(result) {
         result.dateOrderWarning || result.candidates.any { it.ambiguousFormat != null } ||
             result.candidates.asSequence().map { it.date }.distinct().drop(2).any()
     }
-    val datePreviews = previews.takeIf { showCrops }
+    val datePreviews = scan.previews.takeIf { showCrops }
     fun openCrop(candidate: DateCandidate, bitmap: Bitmap) {
         openedCrop = candidate to bitmap
     }
-    var confirmedFields by remember(result) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val preferredFormat = when (LocalDateOrder.current) {
         DateOrder.DAY_FIRST -> DateFormat.DMY
         DateOrder.MONTH_FIRST -> DateFormat.MDY
@@ -339,9 +282,9 @@ private fun ReviewScan(
         Document(title = "", category = result.template.category, renewalInstructions = result.template.renewalInstructions.orEmpty(),
             renewalPortal = result.template.renewalPortal)
     }
-    fun draft(): Document = document.copy(fields = customTemplate?.fields.orEmpty().associateWith { "" } + confirmedFields)
+    fun draft(): Document = document.copy(fields = customTemplate?.fields.orEmpty().associateWith { "" } + scan.confirmedFields)
     fun continueManually() {
-        review(draft().copy(needsVerification = !result.explicitNoExpiry || options.isNotEmpty()), source.takeIf { keep })
+        review(draft().copy(needsVerification = !result.explicitNoExpiry || options.isNotEmpty()), scan.source.takeIf { scan.keep })
     }
 
     Column(modifier.fillMaxHeight()) {
@@ -374,7 +317,7 @@ private fun ReviewScan(
                 }
             }
             items(options) { candidate ->
-                ReviewDateRadio(selected == candidate.date, { selected = candidate.date }) {
+                ReviewDateRadio(scan.selected == candidate.date, { scan.selected = candidate.date }) {
                     DateDetails(candidate, showField = false, datePreviews, ::openCrop)
                 }
             }
@@ -395,9 +338,9 @@ private fun ReviewScan(
                         item {
                             val candidate = candidates.single()
                             val value = candidate.date.toString()
-                            val confirmed = confirmedFields[label] == value
+                            val confirmed = scan.confirmedFields[label] == value
                             Row(Modifier.fillMaxWidth().toggleable(confirmed, role = Role.Checkbox, onValueChange = {
-                                confirmedFields = if (it) confirmedFields + (label to value) else confirmedFields - label
+                                scan.confirmedFields = if (it) scan.confirmedFields + (label to value) else scan.confirmedFields - label
                             }).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Checkbox(confirmed, onCheckedChange = null)
@@ -410,12 +353,12 @@ private fun ReviewScan(
                         item { Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall) }
                         items(candidates) { candidate ->
                             val value = candidate.date.toString()
-                            ReviewDateRadio(confirmedFields[label] == value, {
-                                confirmedFields = confirmedFields + (label to value)
+                            ReviewDateRadio(scan.confirmedFields[label] == value, {
+                                scan.confirmedFields = scan.confirmedFields + (label to value)
                             }) { DateDetails(candidate, showField = false, datePreviews, ::openCrop) }
                         }
                         item {
-                            ReviewDateRadio(label !in confirmedFields, { confirmedFields = confirmedFields - label }) {
+                            ReviewDateRadio(label !in scan.confirmedFields, { scan.confirmedFields = scan.confirmedFields - label }) {
                                 Text("Leave ${label.lowercase(Locale.ROOT)} blank")
                             }
                         }
@@ -437,23 +380,23 @@ private fun ReviewScan(
                 else -> "Enter details manually"
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                if (source != null) {
+                if (scan.source != null) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(keep, role = Role.Checkbox, onValueChange = { keep = it }),
+                            .toggleable(scan.keep, role = Role.Checkbox, onValueChange = { scan.keep = it }),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Checkbox(keep, onCheckedChange = null)
+                        Checkbox(scan.keep, onCheckedChange = null)
                         Text("Attach scanned copy")
                     }
                 }
                 Button(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    enabled = options.isEmpty() || selected != null,
+                    enabled = options.isEmpty() || scan.selected != null,
                     onClick = {
                         if (options.isEmpty()) continueManually()
-                        else review(draft().copy(expiry = selected, reminderOffsets = result.template.reminders), source.takeIf { keep })
+                        else review(draft().copy(expiry = scan.selected, reminderOffsets = result.template.reminders), scan.source.takeIf { scan.keep })
                     }
                 ) { Text(label) }
             }
