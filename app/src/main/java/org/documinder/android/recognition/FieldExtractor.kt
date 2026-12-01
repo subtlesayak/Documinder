@@ -16,24 +16,24 @@ internal class FieldExtractor(
             else classify(text)
         val result = mutableListOf<DateCandidate>()
         val labels = lines.map { line -> findLabels(line.text, template) }
+        val printedDates = lines.map { DateReader.findPrintedDates(it.text, template.formats) }
+        val splitLabels = matchSplitLabels(lines, labels, printedDates)
         val mostRecentStart = mutableMapOf<Pair<Int, Boolean>, List<LocalDate>>()
         var orderWarning = false
         lines.forEachIndexed { index, line ->
-            val dates = DateReader.find(line.text, template.formats)
-            dates.forEach { match ->
-                val explicit = labels[index].lastOrNull { it.range.last < match.range.first }
-                val previous = if (index > 0 && lines[index - 1].sharesLayoutWith(line) &&
-                    DateReader.find(lines[index - 1].text, template.formats).isEmpty()
-                ) labels[index - 1].lastOrNull() else null
-                val spatial = if (explicit == null && line.box != null) spatialLabel(lines, labels, index) else null
-                val label = explicit ?: spatial ?: previous
+            var previousDateEnd = -1
+            for (match in printedDates[index]) {
+                val explicit = labels[index].lastOrNull {
+                    it.range.first > previousDateEnd && it.range.last < match.range.first
+                }
+                val split = splitLabels[index].takeIf { previousDateEnd == -1 }
+                previousDateEnd = match.range.last
+                if (match.interpretations.isEmpty()) continue
+
+                val label = explicit ?: split?.label
                 val field = label?.field ?: DateField.UNKNOWN
-                val score = when {
-                    explicit != null -> 85
-                    spatial != null -> 75
-                    previous != null -> 60
-                    else -> 10
-                } + ((line.confidence ?: 0f).coerceIn(0f, 1f) * 10).toInt()
+                val score = (if (explicit != null) 85 else split?.score ?: 10) +
+                    ((line.confidence ?: 0f).coerceIn(0f, 1f) * 10).toInt()
                 val layout = line.page to line.fromPdfTextLayer
                 when (field) {
                     DateField.ISSUE, DateField.DOCUMENT_ISSUE, DateField.EFFECTIVE -> mostRecentStart[layout] = match.dates
@@ -79,23 +79,59 @@ internal class FieldExtractor(
                 kept
             }
 
-    private fun spatialLabel(lines: List<TextLine>, labels: List<List<Label>>, index: Int): Label? {
-        val line = lines[index]
-        val box = line.box ?: return null
-        val height = (box.bottom - box.top).coerceAtLeast(1)
-        return lines.indices.asSequence().filter {
-            it != index && lines[it].sharesLayoutWith(line) && labels[it].isNotEmpty()
-        }.mapNotNull { candidateIndex ->
-            val candidate = lines[candidateIndex].box ?: return@mapNotNull null
-            val sameLine = candidate.right <= box.left && abs(candidate.top - box.top) <= height
-            val above = candidate.bottom <= box.top && box.top - candidate.bottom <= height * 2 &&
-                candidate.right >= box.left && candidate.left <= box.right
-            when {
-                sameLine -> labels[candidateIndex].last() to (box.left - candidate.right)
-                above -> labels[candidateIndex].last() to (box.top - candidate.bottom + height * 2)
-                else -> null
+    private data class SplitLabel(val label: Label, val score: Int)
+    private data class LabelLink(val labelLine: Int, val dateLine: Int, val distance: Int)
+
+    private fun matchSplitLabels(
+        lines: List<TextLine>, labels: List<List<Label>>, dates: List<List<DateMatch>>
+    ): Map<Int, SplitLabel> {
+        val available = labels.mapIndexedNotNull { index, lineLabels ->
+            val label = lineLabels.lastOrNull() ?: return@mapIndexedNotNull null
+            val lastDateEnd = dates[index].lastOrNull()?.range?.last ?: -1
+            (index to label).takeIf { label.range.first > lastDateEnd }
+        }.toMap().toMutableMap()
+        val openDates = lines.indices.filter { index ->
+            val first = dates[index].firstOrNull() ?: return@filter false
+            lines[index].text.take(first.range.first).none(Char::isLetterOrDigit)
+        }
+        val links = openDates.flatMap { dateLine ->
+            available.keys.mapNotNull { labelLine ->
+                spatialDistance(lines[labelLine], lines[dateLine])
+                    ?.let { LabelLink(labelLine, dateLine, it) }
             }
-        }.minByOrNull { it.second }?.first
+        }.sortedBy { it.distance }
+        val matches = mutableMapOf<Int, SplitLabel>()
+        for (link in links) {
+            if (link.dateLine in matches) continue
+            val label = available.remove(link.labelLine) ?: continue
+            matches[link.dateLine] = SplitLabel(label, score = 75)
+        }
+        for (dateLine in openDates) {
+            if (dateLine in matches || dateLine == 0) continue
+            val current = lines[dateLine]
+            val previous = lines[dateLine - 1]
+            if (current.sharesLayoutWith(previous) &&
+                (current.box == null || previous.box == null || current.box == previous.box)
+            ) {
+                available.remove(dateLine - 1)?.let { matches[dateLine] = SplitLabel(it, score = 60) }
+            }
+        }
+        return matches
+    }
+
+    private fun spatialDistance(labelLine: TextLine, dateLine: TextLine): Int? {
+        if (!labelLine.sharesLayoutWith(dateLine)) return null
+        val label = labelLine.box ?: return null
+        val date = dateLine.box ?: return null
+        val height = (date.bottom - date.top).coerceAtLeast(1)
+        val sameLine = label.right <= date.left && abs(label.top - date.top) <= height
+        val above = label.bottom <= date.top && date.top - label.bottom <= height * 2 &&
+            label.right >= date.left && label.left <= date.right
+        return when {
+            sameLine -> date.left - label.right
+            above -> date.top - label.bottom + height * 2
+            else -> null
+        }
     }
 
     private fun containsPhrase(text: String, phrase: String): Boolean = phraseRegex(phrase).containsMatchIn(text)

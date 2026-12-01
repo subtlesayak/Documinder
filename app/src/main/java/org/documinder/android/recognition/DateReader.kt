@@ -35,10 +35,14 @@ internal object DateReader {
         ))
     }
 
-    fun find(text: String, formats: Set<DateFormat>, locale: Locale = Locale.getDefault()): List<DateMatch> {
+    fun find(text: String, formats: Set<DateFormat>, locale: Locale = Locale.getDefault()): List<DateMatch> =
+        findPrintedDates(text, formats, locale).filter { it.interpretations.isNotEmpty() }
+
+    // Invalid printed dates still mark the end of a label's value.
+    fun findPrintedDates(text: String, formats: Set<DateFormat>, locale: Locale = Locale.getDefault()): List<DateMatch> {
         val monthNames = if (DateFormat.WORD_MONTH in formats) localized.computeIfAbsent(locale, ::buildNamedMonths) else null
         val ascii = text.map { ch -> ch.digitToIntOrNull()?.digitToChar() ?: ch }.joinToString("")
-        val numbers = numeric.findAll(ascii).mapNotNull { match ->
+        val numbers = numeric.findAll(ascii).map { match ->
             val yearFirst = match.groups[1] != null
             val first = if (yearFirst) 1 else 4
             val a = match.groupValues[first].toInt()
@@ -53,7 +57,7 @@ internal object DateReader {
                     valid(c, a, b)?.takeIf { DateFormat.MDY in formats }?.let { DateInterpretation(it, DateFormat.MDY) }
                 ).distinctBy { it.date }
             }
-            options.takeIf { it.isNotEmpty() }?.let { DateMatch(match.range, it) }
+            DateMatch(match.range, options)
         }
         val words = if (monthNames != null) monthNames.pattern.findAll(ascii).mapNotNull { match ->
             val parts = match.groupValues
@@ -62,7 +66,7 @@ internal object DateReader {
             val month = monthNames.monthNumbers[monthToken] ?: return@mapNotNull null
             val day = parts[if (dayFirst) 1 else 5].toInt()
             val year = parts[if (dayFirst) 3 else 6].toInt()
-            valid(year, month, day)?.let { DateMatch(match.range, listOf(DateInterpretation(it, DateFormat.WORD_MONTH))) }
+            DateMatch(match.range, listOfNotNull(valid(year, month, day)?.let { DateInterpretation(it, DateFormat.WORD_MONTH) }))
         } else emptySequence()
         return (numbers + words).sortedBy { it.range.first }.toList()
     }

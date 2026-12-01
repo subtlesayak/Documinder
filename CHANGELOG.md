@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 - 2026-12-01
+
+### Fixed
+
+- Keep an expiry label with its printed date. A later date on the same line needs its own label to appear as a labeled suggestion.
+- Show every distinct date in scan review so you can scroll past the first 16 and select a later result.
+
 ## 0.1.1 - 2026-12-01
 
 ### Changed

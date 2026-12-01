@@ -127,6 +127,32 @@ class FieldExtractorTest {
         assertEquals(DateField.UNKNOWN, result.candidates.single().field)
     }
 
+    @Test fun aLabelAppliesToTheNextPrintedDateOnly() {
+        val result = read("Expiry date 03/04/2032 Printed 28/04/2032 Issue date 27/04/2028")
+        assertEquals(setOf(LocalDate.of(2032, 4, 3), LocalDate.of(2032, 3, 4)), result.expiryOptions.map { it.date }.toSet())
+        val printed = result.candidates.single { it.printedValue == "28/04/2032" }
+        assertEquals(DateField.UNKNOWN, printed.field)
+        assertEquals(null, printed.sourceLabel)
+        assertEquals("Issue date", result.candidates.single { it.field == DateField.ISSUE }.sourceLabel)
+    }
+
+    @Test fun anInvalidPrintedDateStillEndsTheLabel() {
+        val result = read("Expiry date 31/04/2032 Printed 28/04/2032",
+            "Issue date 29 February 2031 Printed 1 March 2031")
+        assertTrue(result.expiryOptions.isEmpty())
+        assertEquals(listOf(DateField.UNKNOWN, DateField.UNKNOWN), result.candidates.map { it.field })
+    }
+
+    @Test fun aSplitLabelBelongsToTheNearestDateEvenWhenReadOutOfOrder() {
+        val result = extractor.extract(listOf(
+            TextLine("2032-04-28", TextBox(300, 20, 400, 40)),
+            TextLine("Expiry date", TextBox(20, 20, 110, 40)),
+            TextLine("2032-04-27", TextBox(130, 20, 230, 40))
+        ), today)
+        assertEquals(LocalDate.of(2032, 4, 27), result.expiryOptions.single().date)
+        assertEquals(DateField.UNKNOWN, result.candidates.single { it.date == LocalDate.of(2032, 4, 28) }.field)
+    }
+
     @Test fun suspiciousDateOrderPromptsReview() {
         assertTrue(read("Issue date 2028-10-29", "Expiry date 2027-10-29").dateOrderWarning)
         assertFalse(read("Issue date 2027-10-29", "Expiry date 2028-10-29").dateOrderWarning)

@@ -16,13 +16,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -294,9 +296,17 @@ private fun ReviewScan(
         DateOrder.DAY_FIRST -> DateFormat.DMY
         DateOrder.MONTH_FIRST -> DateFormat.MDY
     }
-    val byPreference = compareByDescending<DateCandidate> { it.score }
-        .thenByDescending { it.ambiguousFormat == preferredFormat }
-    val options = result.expiryOptions.sortedWith(byPreference)
+    val (options, other) = remember(result, preferredFormat) {
+        val byPreference = compareByDescending<DateCandidate> { it.score }
+            .thenByDescending { it.ambiguousFormat == preferredFormat }
+        result.expiryOptions.sortedWith(byPreference) to result.candidates
+            .filterNot { it.field == DateField.EXPIRY }
+            .distinctBy { it.field to it.date }
+            .sortedWith(byPreference)
+            .groupBy { it.field }
+    }
+    val labeled = other.filterKeys { it != DateField.UNKNOWN }
+    val unlabeled = other[DateField.UNKNOWN].orEmpty()
     val document = remember(result) {
         Document(title = "", category = result.template.category, renewalInstructions = result.template.renewalInstructions.orEmpty(),
             renewalPortal = result.template.renewalPortal)
@@ -307,68 +317,74 @@ private fun ReviewScan(
     }
 
     Column(modifier.fillMaxHeight()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val heading = when {
-                options.size > 1 -> "Choose the expiry date"
-                options.size == 1 -> "Confirm the expiry date"
-                result.explicitNoExpiry -> "No expiry stated"
-                result.candidates.isEmpty() -> "No dates found"
-                else -> "Review dates found"
-            }
-            Text(heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            if (options.isEmpty() && !result.explicitNoExpiry) {
-                Text(if (result.candidates.isEmpty()) "Check the original for dates and enter them manually."
-                    else "If the document has an expiry date, you can enter it in the next step.")
-            }
-            if (options.any { it.ambiguousFormat != null }) {
-                Text("Check the month on your document.")
-            }
-            if (result.dateOrderWarning) {
-                Text("An expiry suggestion comes before the issue or effective date.",
-                    color = MaterialTheme.colorScheme.error)
-            }
-            if (options.isNotEmpty()) {
-                Column(Modifier.selectableGroup()) {
-                    options.forEach { candidate ->
-                        ReviewDateRadio(selected == candidate.date, { selected = candidate.date }) {
-                            DateDetails(candidate, showField = false)
-                        }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val heading = when {
+                        options.size > 1 -> "Choose the expiry date"
+                        options.size == 1 -> "Confirm the expiry date"
+                        result.explicitNoExpiry -> "No expiry stated"
+                        result.candidates.isEmpty() -> "No dates found"
+                        else -> "Review dates found"
+                    }
+                    Text(heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    if (options.isEmpty() && !result.explicitNoExpiry) {
+                        Text(if (result.candidates.isEmpty()) "Check the original for dates and enter them manually."
+                            else "If the document has an expiry date, you can enter it in the next step.")
+                    }
+                    if (options.any { it.ambiguousFormat != null }) {
+                        Text("Check the month on your document.")
+                    }
+                    if (result.dateOrderWarning) {
+                        Text("An expiry suggestion comes before the issue or effective date.",
+                            color = MaterialTheme.colorScheme.error)
                     }
                 }
-                TextButton(onClick = ::continueManually) { Text("Enter details manually") }
             }
-            if (result.template.id != "custom") Text("Suggested category · ${result.template.category}")
-            val other = result.candidates.filterNot { it.field == DateField.EXPIRY }
-                .distinctBy { it.field to it.date }.sortedWith(byPreference).take(16)
-            val labeled = other.filterNot { it.field == DateField.UNKNOWN }.groupBy { it.field }
+            items(options) { candidate ->
+                ReviewDateRadio(selected == candidate.date, { selected = candidate.date }) {
+                    DateDetails(candidate, showField = false)
+                }
+            }
+            if (options.isNotEmpty()) {
+                item { TextButton(onClick = ::continueManually) { Text("Enter details manually") } }
+            }
+            if (result.template.id != "custom") {
+                item { Text("Suggested category · ${result.template.category}") }
+            }
             if (labeled.isNotEmpty()) {
-                Text("Other dates", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                Text("Select the dates you want to save with this document.")
+                item {
+                    Text("Other dates", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                }
+                item { Text("Select the dates you want to save with this document.") }
                 labeled.forEach { (field, candidates) ->
                     val label = field.label
                     if (candidates.size == 1) {
-                        val candidate = candidates.single()
-                        val value = candidate.date.toString()
-                        val confirmed = confirmedFields[label] == value
-                        Row(Modifier.fillMaxWidth().toggleable(confirmed, role = Role.Checkbox, onValueChange = {
-                            confirmedFields = if (it) confirmedFields + (label to value) else confirmedFields - label
-                        }).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Checkbox(confirmed, onCheckedChange = null)
-                            DateDetails(candidate, showField = true)
+                        item {
+                            val candidate = candidates.single()
+                            val value = candidate.date.toString()
+                            val confirmed = confirmedFields[label] == value
+                            Row(Modifier.fillMaxWidth().toggleable(confirmed, role = Role.Checkbox, onValueChange = {
+                                confirmedFields = if (it) confirmedFields + (label to value) else confirmedFields - label
+                            }).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Checkbox(confirmed, onCheckedChange = null)
+                                DateDetails(candidate, showField = true)
+                            }
                         }
                     } else {
-                        Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-                        Column(Modifier.selectableGroup()) {
-                            candidates.forEach { candidate ->
-                                val value = candidate.date.toString()
-                                ReviewDateRadio(confirmedFields[label] == value, {
-                                    confirmedFields = confirmedFields + (label to value)
-                                }) { DateDetails(candidate, showField = false) }
-                            }
+                        item { Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall) }
+                        items(candidates) { candidate ->
+                            val value = candidate.date.toString()
+                            ReviewDateRadio(confirmedFields[label] == value, {
+                                confirmedFields = confirmedFields + (label to value)
+                            }) { DateDetails(candidate, showField = false) }
+                        }
+                        item {
                             ReviewDateRadio(label !in confirmedFields, { confirmedFields = confirmedFields - label }) {
                                 Text("Leave ${label.lowercase(Locale.ROOT)} blank")
                             }
@@ -376,16 +392,22 @@ private fun ReviewScan(
                     }
                 }
             }
-            val unlabeled = other.filter { it.field == DateField.UNKNOWN }
             if (unlabeled.isNotEmpty()) {
-                Text("Unlabeled dates", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                Text("Check the document before entering one of these dates.")
-                unlabeled.forEach { DateDetails(it, showField = false) }
+                item {
+                    Text("Unlabeled dates", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                }
+                item { Text("Check the document before entering one of these dates.") }
+                items(unlabeled) { DateDetails(it, showField = false) }
             }
-            if (source != null) Row(Modifier.fillMaxWidth().toggleable(keep, role = Role.Checkbox, onValueChange = { keep = it })
-                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Checkbox(keep, onCheckedChange = null)
-                Text("Keep encrypted attachment")
+            if (source != null) {
+                item {
+                    Row(Modifier.fillMaxWidth().toggleable(keep, role = Role.Checkbox, onValueChange = { keep = it })
+                        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Checkbox(keep, onCheckedChange = null)
+                        Text("Keep encrypted attachment")
+                    }
+                }
             }
         }
         Surface(tonalElevation = 3.dp) {
