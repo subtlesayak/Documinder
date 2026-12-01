@@ -22,7 +22,8 @@ internal object Mrz {
             val date = years.singleOrNull()?.let { year ->
                 DateReader.valid(year, digits.substring(2, 4).toInt(), digits.takeLast(2).toInt())
             } ?: return@mapNotNull null
-            DateCandidate(DateField.EXPIRY, date, second.page, 100, "Passport machine-readable zone", digits)
+            DateCandidate(DateField.EXPIRY, date, second.page, 100, "Passport machine-readable zone", digits,
+                region = second.region, fromPdfTextLayer = second.fromPdfTextLayer)
         }
     }
 

@@ -2,6 +2,14 @@
 
 ## 0.1.2 - 2026-12-01
 
+### Added
+
+- Tap the crop beside a date to see where it appears on the scan. Crops appear when a scan has more than two dates, an ambiguous reading, or a date-order warning.
+
+### Changed
+
+- **Attach scanned copy** stays beside the scan review action while you scroll. It saves an encrypted copy of the imported file or the cropped camera scan with the document.
+
 ### Fixed
 
 - Keep an expiry label with its printed date. A later date on the same line needs its own label to appear as a labeled suggestion.

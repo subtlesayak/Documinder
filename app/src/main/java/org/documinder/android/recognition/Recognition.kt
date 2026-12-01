@@ -3,9 +3,14 @@ package org.documinder.android.recognition
 import java.time.LocalDate
 
 internal data class TextBox(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+// Fractions of the page or image after the rotation used for recognition.
+internal data class ScanRegion(
+    val left: Float, val top: Float, val right: Float, val bottom: Float, val rotation: Int
+)
 internal data class TextLine(
     val text: String, val box: TextBox? = null, val confidence: Float? = null,
-    val page: Int = 0, val fromPdfTextLayer: Boolean = false
+    val page: Int = 0, val fromPdfTextLayer: Boolean = false, val region: ScanRegion? = null
 ) {
     fun sharesLayoutWith(other: TextLine) = page == other.page && fromPdfTextLayer == other.fromPdfTextLayer
 }
@@ -41,7 +46,9 @@ internal data class DateCandidate(
     val score: Int,
     val sourceLabel: String?,
     val printedValue: String,
-    val ambiguousFormat: DateFormat? = null
+    val ambiguousFormat: DateFormat? = null,
+    val region: ScanRegion? = null,
+    val fromPdfTextLayer: Boolean = false
 )
 
 internal data class DocumentRecognition(

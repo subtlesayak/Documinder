@@ -61,10 +61,18 @@ class VaultDeviceTest {
         canvas.drawText("DOCUMENT ISSUE DATE: 04 JUL 2029", 70f, 395f, paint)
         canvas.drawText("EXPIRY DATE: 28 FEB 2032", 70f, 520f, paint)
         try {
-            val extracted = ScanPipeline(context).image(image)
+            val scanner = ScanPipeline(context)
+            val extracted = scanner.image(image)
             assertEquals("insurance", extracted.template.id)
             val expected = LocalDate.of(2032, 2, 28)
-            assertEquals(listOf(expected), extracted.expiryOptions.map { it.date })
+            val expiry = extracted.expiryOptions.single()
+            assertEquals(expected, expiry.date)
+            val preview = requireNotNull(scanner.imagePreviews(image).load(expiry))
+            try {
+                assertTrue(scanner.image(preview).candidates.any { it.date == expected })
+            } finally {
+                preview.recycle()
+            }
             assertTrue(extracted.candidates.any { it.field == DateField.APPLICATION_ISSUE && it.date == LocalDate.of(2029, 6, 2) })
             assertTrue(extracted.candidates.any { it.field == DateField.DOCUMENT_ISSUE && it.date == LocalDate.of(2029, 7, 4) })
             Room.inMemoryDatabaseBuilder(context, VaultDatabase::class.java).build().withOpen { database ->

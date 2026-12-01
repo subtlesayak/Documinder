@@ -47,7 +47,7 @@ internal class FieldExtractor(
                 for (interpretation in match.interpretations) {
                     val ambiguousFormat = interpretation.format.takeIf { match.interpretations.size > 1 }
                     result += DateCandidate(field, interpretation.date, line.page, score, label?.text,
-                        printedValue, ambiguousFormat)
+                        printedValue, ambiguousFormat, line.region, line.fromPdfTextLayer)
                 }
             }
         }

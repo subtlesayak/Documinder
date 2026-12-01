@@ -11,9 +11,11 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.graphics.pdf.PdfRendererPreV
 import android.graphics.pdf.content.PdfPageTextContent
+import android.graphics.pdf.models.PageMatchBounds
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -50,14 +52,7 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
         ) {
             runCatching { readBackportedTextLayers(uri) }.getOrDefault(emptyList())
         } else emptyList()
-        val descriptor = openPdf(uri)
-        val renderer = try {
-            PdfRenderer(descriptor)
-        } catch (failure: Exception) {
-            descriptor.close()
-            throw failure
-        }
-        renderer.use { pdf ->
+        openRenderer(uri).use { pdf ->
             require(pdf.pageCount in 1..30) { "PDF page limit exceeded" }
             var engine: OcrEngine? = null
             try {
@@ -95,6 +90,78 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
         }
     }
 
+    fun pdfPreviews(uri: Uri) = ScanDatePreviews { candidate ->
+        withContext(Dispatchers.IO) {
+            openRenderer(uri).use { pdf ->
+                pdf.openPage(candidate.page).use { page ->
+                    val exact = if (candidate.fromPdfTextLayer) {
+                        runCatching {
+                            when {
+                                Build.VERSION.SDK_INT >= 35 -> findDateRegion(page, candidate)
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 ->
+                                    findBackportedDateRegion(uri, candidate)
+                                else -> null
+                            }
+                        }.getOrNull()
+                    } else null
+                    val region = exact ?: candidate.region ?: return@withContext null
+                    renderDateCrop(page.width, page.height, region) { output, transform ->
+                        page.render(output, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
+                }
+            }
+        }
+    }
+
+    fun imagePreviews(image: Bitmap) = ScanDatePreviews { candidate ->
+        candidate.region?.let { region ->
+            withContext(Dispatchers.Default) {
+                renderDateCrop(image.width, image.height, region) { output, transform ->
+                    Canvas(output).drawBitmap(image, transform, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+            }
+        }
+    }
+
+    @RequiresApi(35)
+    private fun findDateRegion(page: PdfRenderer.Page, candidate: DateCandidate): ScanRegion? =
+        chooseDateRegion(page.searchText(candidate.printedValue), page.width, page.height, candidate.region)
+
+    @RequiresExtension(extension = Build.VERSION_CODES.S, version = 13)
+    private fun findBackportedDateRegion(uri: Uri, candidate: DateCandidate): ScanRegion? =
+        openBackportedRenderer(uri).use { pdf ->
+            pdf.openPage(candidate.page).use { page ->
+                chooseDateRegion(page.searchText(candidate.printedValue), page.width, page.height, candidate.region)
+            }
+        }
+
+    // Both callers have guarded support for PageMatchBounds.
+    @SuppressLint("NewApi")
+    private fun chooseDateRegion(
+        matches: List<PageMatchBounds>, width: Int, height: Int, hint: ScanRegion?
+    ): ScanRegion? {
+        val regions = matches.mapNotNull { match ->
+            val bounds = RectF()
+            match.bounds.forEach { bounds.union(it) }
+            scanRegion(bounds, width, height, 0)
+        }.distinct()
+        if (hint == null) return regions.singleOrNull()
+        return regions.firstOrNull {
+            it.left < hint.right && it.right > hint.left && it.top < hint.bottom && it.bottom > hint.top
+        }
+    }
+
+    private fun openRenderer(uri: Uri): PdfRenderer {
+        val descriptor = openPdf(uri)
+        return try {
+            PdfRenderer(descriptor)
+        } catch (failure: Exception) {
+            descriptor.close()
+            throw failure
+        }
+    }
+
     private fun openPdf(uri: Uri): ParcelFileDescriptor {
         val resolver = context.contentResolver
         val fd = requireNotNull(resolver.openFileDescriptor(uri, "r"))
@@ -113,33 +180,41 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
 
     @RequiresApi(35)
     private fun readTextLayer(page: PdfRenderer.Page): List<TextLine> =
-        runCatching { toTextLines(page.textContents) }.getOrDefault(emptyList())
+        runCatching { toTextLines(page.textContents, page.width, page.height) }.getOrDefault(emptyList())
 
     @RequiresExtension(extension = Build.VERSION_CODES.S, version = 13)
-    private fun readBackportedTextLayers(uri: Uri): List<List<TextLine>> {
+    private fun readBackportedTextLayers(uri: Uri): List<List<TextLine>> = openBackportedRenderer(uri).use {
+        require(it.pageCount in 1..30)
+        (0 until it.pageCount).map { index ->
+            it.openPage(index).use { page -> toTextLines(page.textContents, page.width, page.height) }
+        }
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.S, version = 13)
+    private fun openBackportedRenderer(uri: Uri): PdfRendererPreV {
         val descriptor = openPdf(uri)
-        val renderer = try {
+        return try {
             PdfRendererPreV(descriptor)
         } catch (failure: Exception) {
             descriptor.close()
             throw failure
         }
-        return renderer.use {
-            require(it.pageCount in 1..30)
-            (0 until it.pageCount).map { index ->
-                it.openPage(index).use { page -> toTextLines(page.textContents) }
-            }
-        }
     }
 
     // Both guarded callers provide PdfPageTextContent, through API 35 or SDK Extension 13.
     @SuppressLint("NewApi")
-    private fun toTextLines(parts: List<PdfPageTextContent>): List<TextLine> =
+    private fun toTextLines(parts: List<PdfPageTextContent>, width: Int, height: Int): List<TextLine> =
         parts.flatMap { part ->
-            val bounds = part.bounds.firstOrNull()?.let {
-                TextBox(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+            val text = part.text.lineSequence().filter(String::isNotBlank).toList()
+            val bounds = part.bounds
+            text.mapIndexed { index, value ->
+                val lineBounds = bounds.getOrNull(index).takeIf { bounds.size == text.size }
+                val box = (lineBounds ?: bounds.firstOrNull())?.let {
+                    TextBox(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                }
+                val region = lineBounds?.let { scanRegion(it, width, height, 0) }
+                TextLine(value, box, fromPdfTextLayer = true, region = region)
             }
-            part.text.lineSequence().filter(String::isNotBlank).map { TextLine(it, bounds, fromPdfTextLayer = true) }.toList()
         }
 
     suspend fun importedImage(uri: Uri): Bitmap = withContext(Dispatchers.IO) {
@@ -184,8 +259,11 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
                 colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
             })
             val first = engine.recognize(neutral)
-            if (first.any { DateReader.find(it.text, DateFormat.entries.toSet()).isNotEmpty() }) return first
+            if (first.any { DateReader.find(it.text, DateFormat.entries.toSet()).isNotEmpty() }) {
+                return withRegions(first, source, 0)
+            }
             var best = first
+            var bestAngle = 0
             var bestScore = orientationScore(best)
             for (angle in listOf(90, 180, 270)) {
                 val rotated = rotate(neutral, angle)
@@ -193,12 +271,26 @@ internal class ScanPipeline(private val context: Context, customTemplates: List<
                 val score = orientationScore(lines)
                 if (score > bestScore) {
                     best = lines
+                    bestAngle = angle
                     bestScore = score
                 }
             }
-            return best
+            return withRegions(best, source, bestAngle)
         } finally {
             neutral.recycle()
+        }
+    }
+
+    private fun withRegions(lines: List<TextLine>, source: Bitmap, rotation: Int): List<TextLine> {
+        val swapped = rotation == 90 || rotation == 270
+        val width = if (swapped) source.height else source.width
+        val height = if (swapped) source.width else source.height
+        return lines.map { line ->
+            val region = line.box?.let {
+                scanRegion(RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()),
+                    width, height, rotation)
+            }
+            line.copy(region = region)
         }
     }
 

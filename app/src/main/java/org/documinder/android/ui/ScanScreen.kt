@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -28,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
@@ -41,12 +45,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,6 +81,7 @@ import org.documinder.android.recognition.DateCandidate
 import org.documinder.android.recognition.DateField
 import org.documinder.android.recognition.DateFormat
 import org.documinder.android.recognition.DocumentRecognition
+import org.documinder.android.recognition.ScanDatePreviews
 import org.documinder.android.recognition.ScanPipeline
 
 @Composable
@@ -92,6 +100,7 @@ internal fun ScanScreen(
     var camera by remember { mutableStateOf(false) }
     var image by remember { mutableStateOf<Bitmap?>(null) }
     var result by remember { mutableStateOf<DocumentRecognition?>(null) }
+    var previews by remember { mutableStateOf<ScanDatePreviews?>(null) }
     var source by remember { mutableStateOf<PendingAttachment?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -120,8 +129,10 @@ internal fun ScanScreen(
             source = PendingAttachment.Imported(uri)
             if (context.contentResolver.getType(uri) == "application/pdf" ||
                 uri.lastPathSegment?.endsWith(".pdf", ignoreCase = true) == true
-            ) result = pipeline.pdf(uri)
-            else image = pipeline.importedImage(uri)
+            ) {
+                result = pipeline.pdf(uri)
+                previews = pipeline.pdfPreviews(uri)
+            } else image = pipeline.importedImage(uri)
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -143,7 +154,7 @@ internal fun ScanScreen(
     }
     val recognized = result
     if (recognized != null && !busy) {
-        ReviewScan(modifier, recognized, source, templates.find { it.id == recognized.template.id }, review)
+        ReviewScan(modifier, recognized, source, previews, templates.find { it.id == recognized.template.id }, review)
         return
     }
     if (camera && !busy) {
@@ -170,8 +181,15 @@ internal fun ScanScreen(
                     onClose()
                 }) { corrected ->
                     process {
-                        try { result = pipeline.image(corrected) }
-                        finally { if (corrected !== bitmap) corrected.recycle() }
+                        try {
+                            val recognizedImage = pipeline.image(corrected)
+                            previews = pipeline.imagePreviews(corrected)
+                            if (source is PendingAttachment.Photo) source = PendingAttachment.Photo(corrected)
+                            image = null
+                            result = recognizedImage
+                        } finally {
+                            if (result == null && corrected !== bitmap) corrected.recycle()
+                        }
                     }
                 }
                 else -> {
@@ -286,11 +304,21 @@ private fun ReviewScan(
     modifier: Modifier,
     result: DocumentRecognition,
     source: PendingAttachment?,
+    previews: ScanDatePreviews?,
     customTemplate: UserTemplate?,
     review: (Document, PendingAttachment?) -> Unit
 ) {
     var selected by remember(result) { mutableStateOf<LocalDate?>(null) }
     var keep by remember(result) { mutableStateOf(false) }
+    var openedCrop by remember(result) { mutableStateOf<Pair<DateCandidate, Bitmap>?>(null) }
+    val showCrops = remember(result) {
+        result.dateOrderWarning || result.candidates.any { it.ambiguousFormat != null } ||
+            result.candidates.asSequence().map { it.date }.distinct().drop(2).any()
+    }
+    val datePreviews = previews.takeIf { showCrops }
+    fun openCrop(candidate: DateCandidate, bitmap: Bitmap) {
+        openedCrop = candidate to bitmap
+    }
     var confirmedFields by remember(result) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val preferredFormat = when (LocalDateOrder.current) {
         DateOrder.DAY_FIRST -> DateFormat.DMY
@@ -347,7 +375,7 @@ private fun ReviewScan(
             }
             items(options) { candidate ->
                 ReviewDateRadio(selected == candidate.date, { selected = candidate.date }) {
-                    DateDetails(candidate, showField = false)
+                    DateDetails(candidate, showField = false, datePreviews, ::openCrop)
                 }
             }
             if (options.isNotEmpty()) {
@@ -373,7 +401,9 @@ private fun ReviewScan(
                             }).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Checkbox(confirmed, onCheckedChange = null)
-                                DateDetails(candidate, showField = true)
+                                Box(Modifier.weight(1f)) {
+                                    DateDetails(candidate, showField = true, datePreviews, ::openCrop)
+                                }
                             }
                         }
                     } else {
@@ -382,7 +412,7 @@ private fun ReviewScan(
                             val value = candidate.date.toString()
                             ReviewDateRadio(confirmedFields[label] == value, {
                                 confirmedFields = confirmedFields + (label to value)
-                            }) { DateDetails(candidate, showField = false) }
+                            }) { DateDetails(candidate, showField = false, datePreviews, ::openCrop) }
                         }
                         item {
                             ReviewDateRadio(label !in confirmedFields, { confirmedFields = confirmedFields - label }) {
@@ -397,17 +427,7 @@ private fun ReviewScan(
                     Text("Unlabeled dates", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 }
                 item { Text("Check the document before entering one of these dates.") }
-                items(unlabeled) { DateDetails(it, showField = false) }
-            }
-            if (source != null) {
-                item {
-                    Row(Modifier.fillMaxWidth().toggleable(keep, role = Role.Checkbox, onValueChange = { keep = it })
-                        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Checkbox(keep, onCheckedChange = null)
-                        Text("Keep encrypted attachment")
-                    }
-                }
+                items(unlabeled) { DateDetails(it, showField = false, datePreviews, ::openCrop) }
             }
         }
         Surface(tonalElevation = 3.dp) {
@@ -416,15 +436,41 @@ private fun ReviewScan(
                 result.explicitNoExpiry -> "Continue with no expiry"
                 else -> "Enter details manually"
             }
-            Button(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                enabled = options.isEmpty() || selected != null,
-                onClick = {
-                    if (options.isEmpty()) continueManually()
-                    else review(draft().copy(expiry = selected, reminderOffsets = result.template.reminders), source.takeIf { keep })
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                if (source != null) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(keep, role = Role.Checkbox, onValueChange = { keep = it }),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Checkbox(keep, onCheckedChange = null)
+                        Text("Attach scanned copy")
+                    }
                 }
-            ) { Text(label) }
+                Button(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    enabled = options.isEmpty() || selected != null,
+                    onClick = {
+                        if (options.isEmpty()) continueManually()
+                        else review(draft().copy(expiry = selected, reminderOffsets = result.template.reminders), source.takeIf { keep })
+                    }
+                ) { Text(label) }
+            }
         }
+    }
+    openedCrop?.let { (candidate, bitmap) ->
+        AlertDialog(
+            onDismissRequest = { openedCrop = null },
+            title = { Text("Date on page ${candidate.page + 1}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Image(bitmap.asImageBitmap(), "Enlarged scanned date", Modifier.fillMaxWidth())
+                    Text("Printed as ${candidate.printedValue}")
+                }
+            },
+            confirmButton = { TextButton(onClick = { openedCrop = null }) { Text("Close") } }
+        )
     }
 }
 
@@ -437,12 +483,17 @@ private fun ReviewDateRadio(selected: Boolean, onClick: () -> Unit, details: @Co
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         RadioButton(selected, onClick = null)
-        details()
+        Box(Modifier.weight(1f)) { details() }
     }
 }
 
 @Composable
-private fun DateDetails(candidate: DateCandidate, showField: Boolean) {
+private fun DateDetails(
+    candidate: DateCandidate,
+    showField: Boolean,
+    previews: ScanDatePreviews?,
+    openCrop: (DateCandidate, Bitmap) -> Unit
+) {
     val date = candidate.date.format(dateDisplay)
     val format = when (candidate.ambiguousFormat) {
         DateFormat.DMY -> "Day first (DD/MM/YYYY)"
@@ -454,10 +505,32 @@ private fun DateDetails(candidate: DateCandidate, showField: Boolean) {
         candidate.printedValue.takeUnless { it == date }?.let { "Printed as $it" },
         "Page ${candidate.page + 1}"
     ).joinToString(" · ")
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (showField) Text(candidate.field.label, style = MaterialTheme.typography.titleSmall)
-        Text(date, style = MaterialTheme.typography.bodyLarge)
-        if (format != null) Text(format, style = MaterialTheme.typography.bodyMedium)
-        Text(evidence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (showField) Text(candidate.field.label, style = MaterialTheme.typography.titleSmall)
+            Text(date, style = MaterialTheme.typography.bodyLarge)
+            if (format != null) Text(format, style = MaterialTheme.typography.bodyMedium)
+            Text(evidence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (previews != null && (candidate.region != null || candidate.fromPdfTextLayer)) {
+            key(previews, candidate.page, candidate.region, candidate.printedValue) {
+                val crop by produceState<Bitmap?>(null) { value = previews.load(candidate) }
+                crop?.let { bitmap ->
+                    val shape = MaterialTheme.shapes.small
+                    Image(
+                        bitmap.asImageBitmap(), "Scan crop for $date",
+                        Modifier.size(width = 88.dp, height = 48.dp).clip(shape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                            .clickable(role = Role.Button, onClickLabel = "Enlarge scan crop") { openCrop(candidate, bitmap) }
+                            .padding(3.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+        }
     }
 }
