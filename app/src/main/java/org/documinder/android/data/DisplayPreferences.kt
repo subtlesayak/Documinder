@@ -11,16 +11,26 @@ import java.time.format.ResolverStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.map
 
-internal enum class DateOrder(val label: String, val example: String, private val pattern: String, private val inputPattern: String) {
-    DAY_FIRST("Day first", "DD/MM/YYYY", "d MMMM uuuu", "d/M/uuuu"),
+internal enum class DateOrder(
+    val label: String,
+    val example: String,
+    private val reviewPattern: String,
+    private val inputPattern: String,
+    private val numericPattern: String? = null
+) {
+    DAY_FIRST("Day first (India)", "DD/MM/YYYY", "d MMMM uuuu", "d/M/uuuu", "dd/MM/uuuu"),
     MONTH_FIRST("Month first", "MM/DD/YYYY", "MMMM d, uuuu", "M/d/uuuu");
 
     private val inputFormatter = DateTimeFormatter.ofPattern(inputPattern, Locale.ROOT)
         .withResolverStyle(ResolverStyle.STRICT)
 
-    fun displayFormatter(locale: Locale): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, locale)
+    private val inputDisplay = DateTimeFormatter.ofPattern(numericPattern ?: inputPattern, Locale.ROOT)
 
-    fun formatInput(date: LocalDate): String = date.format(inputFormatter)
+    fun displayFormatter(locale: Locale): DateTimeFormatter = DateTimeFormatter.ofPattern(numericPattern ?: reviewPattern, locale)
+
+    fun reviewFormatter(locale: Locale): DateTimeFormatter = DateTimeFormatter.ofPattern(reviewPattern, locale)
+
+    fun formatInput(date: LocalDate): String = date.format(inputDisplay)
 
     fun parseInput(value: String): LocalDate? {
         val input = value.trim()

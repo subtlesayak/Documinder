@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Use India’s DD/MM/YYYY date format by default. Scan review spells out the month for confirmation.
 - **Attach scanned copy** stays beside the scan review action while you scroll. It saves an encrypted copy of the imported file or the cropped camera scan with the document.
 
 ### Fixed

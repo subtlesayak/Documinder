@@ -56,6 +56,13 @@ internal val dateDisplay: DateTimeFormatter
         return remember(order, locale) { order.displayFormatter(locale) }
     }
 
+internal val dateReviewDisplay: DateTimeFormatter
+    @Composable get() {
+        val order = LocalDateOrder.current
+        val locale = LocalConfiguration.current.locales[0]
+        return remember(order, locale) { order.reviewFormatter(locale) }
+    }
+
 internal val dateTimeDisplay: DateTimeFormatter
     @Composable get() {
         val date = dateDisplay
@@ -99,7 +106,7 @@ internal fun ExpiryDateInput(
     modifier: Modifier = Modifier
 ) {
     val order = LocalDateOrder.current
-    val display = dateDisplay
+    val display = dateReviewDisplay
     var picker by remember { mutableStateOf(false) }
     Column {
         OutlinedTextField(input, onInput, modifier.fillMaxWidth(),

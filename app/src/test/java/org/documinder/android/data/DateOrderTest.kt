@@ -13,7 +13,10 @@ class DateOrderTest {
         assertEquals(DateOrder.DAY_FIRST, DateOrder.default)
         assertEquals(indianDate, DateOrder.DAY_FIRST.parseInput("03/04/2028"))
         assertEquals(usDate, DateOrder.MONTH_FIRST.parseInput("03/04/2028"))
-        assertEquals("3 April 2028", indianDate.format(DateOrder.DAY_FIRST.displayFormatter(Locale.ENGLISH)))
+        assertEquals("03/04/2028", indianDate.format(DateOrder.default.displayFormatter(Locale.forLanguageTag("en-IN"))))
+        assertEquals("03/04/2028", DateOrder.default.formatInput(indianDate))
+        assertEquals(indianDate, DateOrder.default.parseInput("3/4/2028"))
+        assertEquals("3 April 2028", indianDate.format(DateOrder.default.reviewFormatter(Locale.ENGLISH)))
         assertEquals("April 3, 2028", indianDate.format(DateOrder.MONTH_FIRST.displayFormatter(Locale.ENGLISH)))
     }
 

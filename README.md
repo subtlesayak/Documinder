@@ -13,7 +13,7 @@ Add a manual entry or scan with the camera or Android file picker. Review the da
 
 From Overview or Documents, choose **Add document** to take a photo, import a file, add an entry manually, or start from a template. Scan review displays any dates found. If the expiry is unclear, enter it in the editor after checking the original. A template starts an editable draft with its category and reminder presets. Use the **Calendar** month view to select a day, or browse the full month as a list on compact screens.
 
-Under Settings → Date order, choose Day first or Month first. Day first is the initial setting. Your preference controls date display, typed expiry dates, and which interpretation of an ambiguous scan appears first. Both scan interpretations remain available for confirmation.
+The default date format is day first (India), shown as DD/MM/YYYY. Under Settings → Date order, you can choose Month first. Scan review spells out the month and puts your preferred reading first when both interpretations are possible.
 
 Documinder's green theme follows Android's light or dark mode. On Android 12 or newer, Settings → Appearance can use your device's wallpaper colors. The camera keeps capture and import controls below the live preview and offers a torch when the camera supports it.
 

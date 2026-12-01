@@ -494,7 +494,7 @@ private fun DateDetails(
     previews: ScanDatePreviews?,
     openCrop: (DateCandidate, Bitmap) -> Unit
 ) {
-    val date = candidate.date.format(dateDisplay)
+    val date = candidate.date.format(dateReviewDisplay)
     val format = when (candidate.ambiguousFormat) {
         DateFormat.DMY -> "Day first (DD/MM/YYYY)"
         DateFormat.MDY -> "Month first (MM/DD/YYYY)"
